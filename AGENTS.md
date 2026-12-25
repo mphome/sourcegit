@@ -47,7 +47,7 @@ Write test fixtures by hand, with invented names such as `src/app.txt` and `http
 - A changelist is not a staging area. A file belongs to at most one changelist, and a commit takes its current content. Never present changelists as staged or unstaged changes.
 - LazySVN2, the user's earlier terminal client, is the behavior reference. Ask the user for the checkout path. Port its rules, not its UI structure.
 - Run `svn` with `--non-interactive`. Use `--xml` wherever the command supports it; never parse localized text output when XML is available.
-- Pass arguments through `ProcessStartInfo.ArgumentList`, not a concatenated string. Put `--` before paths, and escape a path containing `@` with a trailing `@`.
+- Pass arguments through `ProcessStartInfo.ArgumentList`, not a concatenated string. Put `--` before paths, and escape a path containing `@` with a trailing `@`. Exception: `svn diff` takes the path unescaped, see `SVN-PLAN.md`.
 - Do not run commands that change a working copy or a repository unless the current step in `SVN-PLAN.md` includes them.
 - Test write commands only against a disposable local repository created with `svnadmin create`. Never test them against the user's working copies.
 
@@ -73,6 +73,7 @@ dotnet run --project src/SourceGit.csproj
 
 - Upstream has no test project. SVN parsers must have tests in this fork's own test project.
 - A successful build is not proof that the UI works. State clearly what was checked in the running application and what was not.
+- The user checks the UI. Do not use computer use or take screenshots; finish with a short manual checklist instead.
 - After changing an upstream file, check that an ordinary Git repository still opens and shows its changes.
 
 ## Working with the user
