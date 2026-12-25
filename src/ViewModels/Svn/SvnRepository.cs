@@ -142,9 +142,48 @@ namespace SourceGit.ViewModels
             private set => SetProperty(ref _workingCopies, value);
         }
 
+        /// <summary>
+        ///     The working copy whose branch history is shown, or null when a folder of `Tree` is selected.
+        ///     Exactly one row of the two lists is selected.
+        /// </summary>
+        public SvnWorkingCopyItem SelectedWorkingCopy
+        {
+            get => _selectedCopyPath == null ? null : _workingCopies.Find(x => x.FullPath == _selectedCopyPath);
+            set
+            {
+                // The list box pushes null while its items are replaced.
+                if (value != null && value.FullPath != _selectedCopyPath)
+                {
+                    _tree?.ClearSelection();
+                    SelectCopy(value.FullPath, SelectionPause);
+                }
+            }
+        }
+
+        /// <summary>Folders of the repository. Null until the dashboard is opened: it reads the server.</summary>
+        public SvnRepositoryTree Tree
+        {
+            get => _tree;
+            private set => SetProperty(ref _tree, value);
+        }
+
+        /// <summary>Runs `svn` for the history and the tree.</summary>
+        public Commands.SvnRunner Run { get; init; }
+
+        /// <summary>Of the past revisions. Null for the folder of the application.</summary>
+        public Commands.SvnCache Cache { get; init; }
+
+        /// <summary>The first tab of a revision. Null for the setting of the application.</summary>
+        public int? InitialDetailTab { get; init; }
+
+        /// <summary>How long a row must stay selected before the server is asked for its history.</summary>
+        public TimeSpan SelectionPause { get; init; } = TimeSpan.FromMilliseconds(200);
+
         public SvnRepository(string fullPath)
         {
             FullPath = fullPath;
+            _selectedCopyPath = fullPath;
+            Run = (args, token) => Commands.SvnCommand.RunAsync(FullPath, args, token);
         }
 
         /// <summary>Reloads in background. A running reload is cancelled and its result is dropped.</summary>
@@ -157,15 +196,22 @@ namespace SourceGit.ViewModels
             IsLoading = true;
             _ = Task.Run(() => LoadAsync(token), token);
 
-            if (IsDashboardVisible && _history != null)
+            if (!IsDashboardVisible)
+                return;
+
+            if (_history != null)
                 _ = _history.RefreshAsync();
+            if (_tree != null)
+                _ = _tree.RefreshAsync();
         }
 
         public void Close()
         {
             _cancellation?.Cancel();
             _cancellation = null;
+            _isClosed = true;
             _history?.Close();
+            _tree?.Close();
         }
 
         public void OpenInFileManager()
@@ -186,7 +232,7 @@ namespace SourceGit.ViewModels
                 Post(token, () => Apply(changes.Count, groups));
 
                 var workingCopies = await FindWorkingCopiesAsync(info, token).ConfigureAwait(false);
-                Post(token, () => WorkingCopies = workingCopies);
+                Post(token, () => ApplyWorkingCopies(workingCopies));
             }
             catch (OperationCanceledException)
             {
@@ -208,45 +254,126 @@ namespace SourceGit.ViewModels
             });
         }
 
-        private void ApplyInfo(Models.SvnInfo info)
+        /// <summary>The result of `svn info` of this working copy.</summary>
+        public void ApplyInfo(Models.SvnInfo info)
         {
+            // Another repository address has other folders.
+            if (_tree != null && _info.RepositoryRoot != info.RepositoryRoot)
+            {
+                _tree.Close();
+                Tree = null;
+                _selectedCopyPath = FullPath;
+                OnPropertyChanged(nameof(SelectedWorkingCopy));
+            }
+
             Info = info;
+            UpdateHistory(TimeSpan.Zero);
+            OpenTree();
+        }
 
-            // Another branch is another history, another revision only moves the mark.
-            if (_history != null && _historyUrl != info.Url)
-            {
-                _history.Close();
-                History = null;
-            }
-            else if (_history != null)
-            {
-                _history.WorkingRevision = ParseRevision(info);
-            }
+        /// <summary>The working copies found next to this one, including it.</summary>
+        public void ApplyWorkingCopies(List<SvnWorkingCopyItem> copies)
+        {
+            WorkingCopies = copies;
+            _tree?.SetWorkingCopies(copies);
 
-            OpenHistory();
+            if (_selectedCopyPath != null && _selectedCopyPath != FullPath && SelectedWorkingCopy == null)
+                _selectedCopyPath = FullPath;
+
+            OnPropertyChanged(nameof(SelectedWorkingCopy));
+            UpdateHistory(TimeSpan.Zero);
+        }
+
+        private void SelectCopy(string path, TimeSpan pause)
+        {
+            _selectedCopyPath = path;
+            OnPropertyChanged(nameof(SelectedWorkingCopy));
+            UpdateHistory(pause);
+        }
+
+        private void OnFolderSelected(SvnRepositoryFolder folder)
+        {
+            _selectedCopyPath = null;
+            OnPropertyChanged(nameof(SelectedWorkingCopy));
+            UpdateHistory(SelectionPause);
         }
 
         private void OpenHistory()
         {
-            if (!IsDashboardVisible || _history != null || _info == null || _cancellation == null)
+            UpdateHistory(TimeSpan.Zero);
+            OpenTree();
+        }
+
+        private void OpenTree()
+        {
+            if (!IsDashboardVisible || _tree != null || _info == null || _isClosed)
                 return;
 
-            var cache = new Commands.SvnCache(Path.Combine(Native.OS.BasicDirectories.CacheDir, "svn"));
-            var history = new SvnHistory(
-                _info.RepositoryUUID,
-                _info.RepositoryRoot,
-                SvnHistory.GetPath(_info),
-                cache,
-                (args, token) => Commands.SvnCommand.RunAsync(FullPath, args, token))
+            var tree = new SvnRepositoryTree(_info.RepositoryRoot, Run)
+            {
+                FolderSelected = OnFolderSelected,
+                SelectionRemoved = () => SelectCopy(FullPath, SelectionPause),
+            };
+            tree.SetWorkingCopies(_workingCopies);
+            Tree = tree;
+            _ = tree.RefreshAsync();
+        }
+
+        /// <summary>Shows the history of the selected row. Another path is another history.</summary>
+        private void UpdateHistory(TimeSpan pause)
+        {
+            if (_info == null || _isClosed)
+                return;
+
+            var current = SvnHistory.GetPath(_info);
+            var path = current;
+            var revision = ParseRevision(_info);
+            if (_selectedCopyPath == null)
+            {
+                path = _tree.SelectedRow.Path;
+                if (path != current)
+                    revision = 0;
+            }
+            else if (_selectedCopyPath != FullPath && SelectedWorkingCopy is { } copy)
+            {
+                path = copy.BranchPath;
+                revision = copy.Revision;
+            }
+
+            var key = $"{_info.RepositoryRoot}\n{path}";
+            if (_history != null && _historyKey == key)
+            {
+                _history.IsOtherPath = path != current;
+                _history.WorkingRevision = revision;
+                return;
+            }
+
+            if (_history != null)
+            {
+                _detailTab = _history.CurrentDetailTab;
+                _history.Close();
+            }
+
+            if (!IsDashboardVisible)
+            {
+                // Created when the dashboard is opened.
+                History = null;
+                return;
+            }
+
+            _detailTab ??= InitialDetailTab ?? (Preferences.Instance.ShowChangesInCommitDetailByDefault ? 1 : 0);
+            var cache = Cache ?? new Commands.SvnCache(Path.Combine(Native.OS.BasicDirectories.CacheDir, "svn"));
+            var history = new SvnHistory(_info.RepositoryUUID, _info.RepositoryRoot, path, cache, Run)
             {
                 CreateDiff = (option, previous) => new DiffContext(FullPath, option, previous),
-                DetailTabIndex = Preferences.Instance.ShowChangesInCommitDetailByDefault ? 1 : 0,
+                DetailTabIndex = _detailTab.Value,
+                IsOtherPath = path != current,
+                WorkingRevision = revision,
             };
-            history.WorkingRevision = ParseRevision(_info);
 
-            _historyUrl = _info.Url;
+            _historyKey = key;
             History = history;
-            _ = history.RefreshAsync();
+            _ = history.RefreshAsync(pause);
         }
 
         private static long ParseRevision(Models.SvnInfo info)
@@ -299,7 +426,7 @@ namespace SourceGit.ViewModels
         /// <summary>Working copies of the same repository next to this one (not recursive).</summary>
         private async Task<List<SvnWorkingCopyItem>> FindWorkingCopiesAsync(Models.SvnInfo current, CancellationToken token)
         {
-            var found = new List<SvnWorkingCopyItem> { new(FullPath, current.BranchName, true) };
+            var found = new List<SvnWorkingCopyItem> { new(FullPath, current, true) };
             var parent = Path.GetDirectoryName(Path.GetFullPath(FullPath));
 
             var siblings = Array.Empty<string>();
@@ -329,7 +456,7 @@ namespace SourceGit.ViewModels
 
                     var info = await Commands.SvnInfoCommand.GetResultAsync(path, token).ConfigureAwait(false);
                     if (info.RepositoryUUID == current.RepositoryUUID)
-                        found.Add(new(path, info.BranchName, false));
+                        found.Add(new(path, info, false));
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
@@ -365,7 +492,11 @@ namespace SourceGit.ViewModels
         private Models.SvnChange _selectedChange = null;
         private DiffContext _diffContext = null;
         private SvnHistory _history = null;
-        private string _historyUrl = null;
+        private string _historyKey = null;
+        private int? _detailTab = null;
+        private string _selectedCopyPath = null;
+        private SvnRepositoryTree _tree = null;
+        private bool _isClosed = false;
         private List<SvnWorkingCopyItem> _workingCopies = [];
     }
 }

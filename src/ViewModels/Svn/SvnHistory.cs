@@ -21,6 +21,13 @@ namespace SourceGit.ViewModels
         public string Path { get; }
         public string Title => $"^/{Path}";
 
+        /// <summary>This is not the branch of the open working copy.</summary>
+        public bool IsOtherPath
+        {
+            get => _isOtherPath;
+            set => SetProperty(ref _isOtherPath, value);
+        }
+
         public ObservableCollection<Models.SvnRevision> Revisions { get; } = [];
 
         public Models.SvnRevision SelectedRevision
@@ -43,6 +50,9 @@ namespace SourceGit.ViewModels
 
         /// <summary>The tab of `Detail`, kept from one revision to another.</summary>
         public int DetailTabIndex { get; set; } = 0;
+
+        /// <summary>The tab which is shown now, or would be shown.</summary>
+        public int CurrentDetailTab => _detail?.ActiveTabIndex ?? DetailTabIndex;
 
         /// <summary>Creates the diff of a file of a revision. Without it no diff is shown.</summary>
         public SvnRevisionDetail.DiffFactory CreateDiff { get; init; } = null;
@@ -159,8 +169,11 @@ namespace SourceGit.ViewModels
                 target.RemoveAt(target.Count - 1);
         }
 
-        /// <summary>Loads the first page. A running load is cancelled and its result is dropped.</summary>
-        public async Task RefreshAsync()
+        /// <summary>
+        ///     Loads the first page. A running load is cancelled and its result is dropped.
+        ///     The server is asked after `pause`, the cache is shown without it.
+        /// </summary>
+        public async Task RefreshAsync(TimeSpan pause = default)
         {
             _cancellation?.Cancel();
             _cancellation = new CancellationTokenSource();
@@ -181,6 +194,9 @@ namespace SourceGit.ViewModels
             {
                 if (_history == null)
                     await ShowCacheAsync(token);
+
+                if (pause > TimeSpan.Zero)
+                    await Task.Delay(pause, token);
 
                 var shown = _history;
                 var missing = false;
@@ -423,6 +439,7 @@ namespace SourceGit.ViewModels
         private bool _isNextFailed = false;
         private bool _isEndReached = false;
         private bool _isBranchMissing = false;
+        private bool _isOtherPath = false;
         private string _errorText = null;
     }
 }

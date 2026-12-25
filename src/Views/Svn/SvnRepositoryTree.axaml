@@ -1,0 +1,84 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SourceGit.ViewModels"
+             xmlns:v="using:SourceGit.Views"
+             xmlns:c="using:SourceGit.Converters"
+             x:Class="SourceGit.Views.SvnRepositoryTree"
+             x:DataType="vm:SvnRepositoryTree">
+  <Grid RowDefinitions="28,Auto,*">
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+      <Path Grid.Column="0" Margin="8,0,0,0" Width="11" Height="11" Data="{StaticResource Icons.Remotes}" Fill="{DynamicResource Brush.FG2}"/>
+      <TextBlock Grid.Column="1" Classes="group_header_label" Margin="6,0,0,0" VerticalAlignment="Center" Text="REPOSITORY"/>
+      <v:LoadingIcon Grid.Column="2" Width="12" Height="12" Margin="0,0,8,0" IsVisible="{Binding IsLoading, FallbackValue=False}"/>
+    </Grid>
+
+    <Border Grid.Row="1"
+            Padding="8,4"
+            Background="{DynamicResource Brush.Conflict}"
+            IsVisible="{Binding ErrorText, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+      <Grid ColumnDefinitions="*,Auto">
+        <ScrollViewer Grid.Column="0" MaxHeight="80">
+          <SelectableTextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+        </ScrollViewer>
+        <Button Grid.Column="1" Classes="flat" Margin="8,0,0,0" VerticalAlignment="Center" Content="Retry" Command="{Binding Retry}"/>
+      </Grid>
+    </Border>
+
+    <ListBox Grid.Row="2"
+             x:Name="FolderList"
+             Classes="repo_left_content_list"
+             Margin="6,0,4,0"
+             ItemsSource="{Binding Rows}"
+             SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+             SelectionMode="Single"
+             SelectionChanged="OnSelectionChanged"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+             ScrollViewer.VerticalScrollBarVisibility="Auto">
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem">
+          <Setter Property="CornerRadius" Value="4"/>
+        </Style>
+      </ListBox.Styles>
+
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel Orientation="Vertical"/>
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+
+      <ListBox.ItemTemplate>
+        <DataTemplate DataType="vm:SvnRepositoryFolder">
+          <Grid Height="24"
+                ColumnDefinitions="16,Auto,*,Auto,Auto"
+                Margin="{Binding Depth, Converter={x:Static c:IntConverters.ToTreeMargin}}"
+                Background="Transparent"
+                DoubleTapped="OnFolderDoubleTapped"
+                ContextRequested="OnFolderContextRequested"
+                ToolTip.Tip="{Binding Details}">
+            <ToggleButton Grid.Column="0"
+                          Classes="tree_expander"
+                          Focusable="False"
+                          HorizontalAlignment="Center"
+                          Click="OnExpanderClick"
+                          IsChecked="{Binding IsExpanded, Mode=OneWay}"
+                          IsVisible="{Binding CanExpand}"/>
+            <Panel Grid.Column="1" Width="14" Height="14">
+              <Path Width="12" Height="12" Data="{StaticResource Icons.Folder}" Fill="Goldenrod" IsVisible="{Binding !IsExpanded}"/>
+              <Path Width="12" Height="12" Data="{StaticResource Icons.Folder.Open}" Fill="Goldenrod" IsVisible="{Binding IsExpanded}"/>
+            </Panel>
+            <TextBlock Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+            <Border Grid.Column="3" Margin="4,0,0,0" Background="Transparent" ToolTip.Tip="{Binding WorkingCopiesText}" IsVisible="{Binding HasWorkingCopy}">
+              <Path Width="11" Height="11" Data="{StaticResource Icons.Worktrees}" Fill="{DynamicResource Brush.Accent}"/>
+            </Border>
+            <Panel Grid.Column="4" Margin="4,0,4,0">
+              <v:LoadingIcon Width="12" Height="12" IsVisible="{Binding IsLoading}"/>
+              <Border Background="Transparent" ToolTip.Tip="{Binding ErrorText}" IsVisible="{Binding HasError}">
+                <Path Width="12" Height="12" Data="{StaticResource Icons.Error}" Fill="Red"/>
+              </Border>
+            </Panel>
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </Grid>
+</UserControl>
