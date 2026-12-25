@@ -6,4 +6,9 @@ namespace SourceGit.Models
         public string Title { get; } = title;
         public string Text { get; } = text;
     }
+
+    /// <summary>Shown in place of the diff while the server is asked.</summary>
+    public class SvnDiffLoading
+    {
+    }
 }

@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 namespace SourceGit.Commands
 {
     /// <summary>What to show for one entry of `svn status`, and how to get it. Read-only.</summary>
-    public static class SvnDiffCommand
+    public static partial class SvnDiffCommand
     {
         /// <summary>
         ///     `Content` is a `TextDiff`, `EmptyFile`, `NoOrEOLChange` or `SvnDiffMessage`.
@@ -24,14 +24,22 @@ namespace SourceGit.Commands
 
         public static List<string> GetDiffArguments(string path, int contextLines, bool ignoreWhitespace, bool ignoreCRAtEOL)
         {
+            var extensions = GetExtensions(contextLines, ignoreWhitespace, ignoreCRAtEOL);
+
+            // `svn diff` takes a path with `@` as is, unlike `info` and `cat`.
+            return ["diff", "--internal-diff", "--non-interactive", "--ignore-properties", "-x", extensions, "--", path];
+        }
+
+        /// <summary>The value of `-x`: all options are one argument.</summary>
+        private static string GetExtensions(int contextLines, bool ignoreWhitespace, bool ignoreCRAtEOL)
+        {
             var extensions = $"-U{contextLines}";
             if (ignoreWhitespace)
                 extensions += " -b";
             if (ignoreCRAtEOL)
                 extensions += " --ignore-eol-style";
 
-            // `svn diff` takes a path with `@` as is, unlike `info` and `cat`.
-            return ["diff", "--internal-diff", "--non-interactive", "--ignore-properties", "-x", extensions, "--", path];
+            return extensions;
         }
 
         public static List<string> GetPropertiesArguments(string path, bool isDirectory)
@@ -178,6 +186,11 @@ namespace SourceGit.Commands
         private static async Task<string> GetPropertiesAsync(string root, string path, bool isDirectory, CancellationToken token)
         {
             var output = await SvnCommand.RunAsync(root, GetPropertiesArguments(path, isDirectory), token).ConfigureAwait(false);
+            return DecodeText(output);
+        }
+
+        private static string DecodeText(byte[] output)
+        {
             var text = SvnDiffParser.DetectEncoding([output]).GetString(output).Replace("\r\n", "\n").Trim();
             return text.Length > 0 ? text : null;
         }

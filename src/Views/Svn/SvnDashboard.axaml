@@ -68,25 +68,13 @@
                   BorderBrush="{DynamicResource Brush.Border0}"
                   Focusable="False"/>
 
-    <!-- Current working copy -->
-    <Grid Grid.Column="2"
-          Margin="12,8"
-          VerticalAlignment="Top"
-          RowDefinitions="28,24,24,24,24"
-          ColumnDefinitions="Auto,16,*">
-      <TextBlock Grid.Row="0" Grid.ColumnSpan="3" FontWeight="Bold" Text="Working copy"/>
-
-      <TextBlock Grid.Row="1" Grid.Column="0" Classes="info_label" VerticalAlignment="Center" Text="Path"/>
-      <SelectableTextBlock Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Text="{Binding FullPath}" TextTrimming="CharacterEllipsis"/>
-
-      <TextBlock Grid.Row="2" Grid.Column="0" Classes="info_label" VerticalAlignment="Center" Text="Branch"/>
-      <SelectableTextBlock Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" Text="{Binding Info.Branch, FallbackValue=''}" TextTrimming="CharacterEllipsis"/>
-
-      <TextBlock Grid.Row="3" Grid.Column="0" Classes="info_label" VerticalAlignment="Center" Text="Revision"/>
-      <SelectableTextBlock Grid.Row="3" Grid.Column="2" VerticalAlignment="Center" Text="{Binding Info.Revision, FallbackValue=''}"/>
-
-      <TextBlock Grid.Row="4" Grid.Column="0" Classes="info_label" VerticalAlignment="Center" Text="URL"/>
-      <SelectableTextBlock Grid.Row="4" Grid.Column="2" VerticalAlignment="Center" Text="{Binding Info.Url, FallbackValue=''}" TextTrimming="CharacterEllipsis"/>
-    </Grid>
+    <!-- History of the current branch. Created for each history: the grid keeps no state of another tab. -->
+    <ContentControl Grid.Column="2" Content="{Binding History}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate DataType="vm:SvnHistory">
+          <v:SvnHistory/>
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
   </Grid>
 </UserControl>

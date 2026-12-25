@@ -1,0 +1,141 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:m="using:SourceGit.Models"
+             xmlns:vm="using:SourceGit.ViewModels"
+             xmlns:v="using:SourceGit.Views"
+             xmlns:c="using:SourceGit.Converters"
+             x:Class="SourceGit.Views.SvnRevisionDetail"
+             x:DataType="vm:SvnRevisionDetail">
+  <TabControl SelectedIndex="{Binding ActiveTabIndex, Mode=TwoWay}" Padding="0,4,0,0">
+    <TabItem>
+      <TabItem.Header>
+        <TextBlock Classes="tab_header" Text="{DynamicResource Text.CommitDetail.Info}"/>
+      </TabItem.Header>
+
+      <ScrollViewer Margin="0,4,0,0" HorizontalScrollBarVisibility="Disabled">
+        <Grid Margin="8,0,8,8"
+              RowDefinitions="24,24,24,Auto"
+              ColumnDefinitions="Auto,16,*">
+          <TextBlock Grid.Row="0" Grid.Column="0" Classes="info_label" VerticalAlignment="Center" Text="{DynamicResource Text.CommitDetail.Info.Author}"/>
+          <SelectableTextBlock Grid.Row="0" Grid.Column="2" VerticalAlignment="Center" Text="{Binding Revision.Author}"/>
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Classes="info_label" VerticalAlignment="Center" Text="DATE"/>
+          <!-- The panel keeps the date on the left: the control centers itself for periods. -->
+          <StackPanel Grid.Row="1" Grid.Column="2" Orientation="Horizontal">
+            <v:CommitTimeTextBlock VerticalAlignment="Center"
+                                   IsVisible="{Binding Revision.HasDate}"
+                                   Timestamp="{Binding Revision.Timestamp}"
+                                   ShowAsDateTime="{Binding Source={x:Static vm:Preferences.Instance}, Path=!DisplayTimeAsPeriodInHistories, Mode=OneWay}"
+                                   DateTimeFormat="{Binding Source={x:Static vm:Preferences.Instance}, Path=DateTimeFormat, Mode=OneWay}"
+                                   Use24Hours="{Binding Source={x:Static vm:Preferences.Instance}, Path=Use24Hours, Mode=OneWay}"/>
+          </StackPanel>
+
+          <TextBlock Grid.Row="2" Grid.Column="0" Classes="info_label" VerticalAlignment="Center" Text="REVISION"/>
+          <StackPanel Grid.Row="2" Grid.Column="2" Orientation="Horizontal">
+            <SelectableTextBlock VerticalAlignment="Center"
+                                 FontFamily="{DynamicResource Fonts.Monospace}"
+                                 Text="{Binding Revision.Revision, StringFormat=r{0}}"/>
+            <v:CopyButton Width="24" Margin="4,0,0,0" Cursor="Hand"
+                          CopyText="{Binding Revision.Revision, StringFormat={}{0}}"
+                          ToolTip.Tip="{DynamicResource Text.Copy}"/>
+          </StackPanel>
+
+          <TextBlock Grid.Row="3" Grid.Column="0" Classes="info_label" VerticalAlignment="Top" Margin="0,4,0,0" Text="{DynamicResource Text.CommitDetail.Info.Message}"/>
+          <SelectableTextBlock Grid.Row="3" Grid.Column="2"
+                               Margin="0,4,0,0"
+                               Text="{Binding Revision.Message}"
+                               TextWrapping="Wrap"/>
+        </Grid>
+      </ScrollViewer>
+    </TabItem>
+
+    <TabItem>
+      <TabItem.Header>
+        <TextBlock Classes="tab_header" Text="{DynamicResource Text.CommitDetail.Changes}"/>
+      </TabItem.Header>
+
+      <Grid Margin="4,0,4,4">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="{Binding Source={x:Static vm:Preferences.Instance}, Path=Layout.CommitDetailChangesLeftWidth, Mode=TwoWay}" MinWidth="200"/>
+          <ColumnDefinition Width="4"/>
+          <ColumnDefinition Width="*" MinWidth="100"/>
+        </Grid.ColumnDefinitions>
+
+        <Grid Grid.Column="0" RowDefinitions="26,*,26">
+          <!-- Common folder & display mode -->
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0"
+                       Margin="4,0,0,0"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource Brush.FG2}"
+                       Text="{Binding CommonFolder}"
+                       TextTrimming="PrefixCharacterEllipsis"
+                       ToolTip.Tip="{Binding CommonFolder}"/>
+            <v:ChangeViewModeSwitcher Grid.Column="1"
+                                      Width="18" Height="18"
+                                      Margin="4,0,0,0"
+                                      ViewMode="{Binding Source={x:Static vm:Preferences.Instance}, Path=ChangeViewMode, Mode=TwoWay}"/>
+          </Grid>
+
+          <Border Grid.Row="1"
+                  BorderBrush="{DynamicResource Brush.Border2}"
+                  BorderThickness="1"
+                  Background="{DynamicResource Brush.Contents}"
+                  ClipToBounds="True">
+            <!-- The icons read `WorkTree`, as for unstaged changes. -->
+            <v:ChangeCollectionView IsUnstagedChange="True"
+                                    ViewMode="{Binding Source={x:Static vm:Preferences.Instance}, Path=ChangeViewMode, Mode=OneWay}"
+                                    EnableCompactFolders="{Binding Source={x:Static vm:Preferences.Instance}, Path=EnableCompactFoldersInChangesTree}"
+                                    Changes="{Binding Changes, Mode=OneWay}"
+                                    Selection="{Binding ChangeSelection, Mode=TwoWay}"
+                                    ContextRequested="OnChangeContextRequested"
+                                    KeyDown="OnChangeKeyDown"/>
+          </Border>
+
+          <TextBlock Grid.Row="2"
+                     Margin="4,0,0,0"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource Brush.FG2}">
+            <Run Text="{Binding Changes.Count, Mode=OneWay}" FontWeight="Bold"/>
+            <Run Text="{DynamicResource Text.CommitDetail.Changes.Count}"/>
+          </TextBlock>
+        </Grid>
+
+        <GridSplitter Grid.Column="1"
+                      MinWidth="1"
+                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                      Background="Transparent"
+                      Focusable="False"/>
+
+        <Grid Grid.Column="2">
+          <StackPanel Orientation="Vertical"
+                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                      IsVisible="{Binding SelectedChange, Converter={x:Static ObjectConverters.IsNull}}">
+            <Path Width="64" Height="64" Data="{StaticResource Icons.Diff}" Fill="{DynamicResource Brush.FG2}"/>
+            <TextBlock Margin="0,16,0,0"
+                       Text="{DynamicResource Text.Diff.Welcome}"
+                       FontSize="18" FontWeight="Bold"
+                       Foreground="{DynamicResource Brush.FG2}"
+                       HorizontalAlignment="Center"/>
+          </StackPanel>
+
+          <Grid RowDefinitions="Auto,*" IsVisible="{Binding SelectedChange, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <TextBlock Grid.Row="0"
+                       Margin="4,0,0,4"
+                       Text="{Binding SelectedChange.StatusText, FallbackValue=''}"
+                       Foreground="{DynamicResource Brush.FG2}"
+                       TextTrimming="CharacterEllipsis"/>
+
+            <ContentControl Grid.Row="1" Content="{Binding DiffContext}">
+              <ContentControl.DataTemplates>
+                <DataTemplate DataType="vm:DiffContext">
+                  <v:DiffView/>
+                </DataTemplate>
+              </ContentControl.DataTemplates>
+            </ContentControl>
+          </Grid>
+        </Grid>
+      </Grid>
+    </TabItem>
+  </TabControl>
+</UserControl>

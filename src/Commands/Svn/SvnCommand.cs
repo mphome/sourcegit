@@ -15,6 +15,9 @@ namespace SourceGit.Commands
         }
     }
 
+    /// <summary>Runs `svn` with the given arguments and returns its output.</summary>
+    public delegate Task<byte[]> SvnRunner(List<string> args, CancellationToken token);
+
     /// <summary>
     ///     Runs the `svn` command line client. Only read-only commands are used.
     /// </summary>
@@ -67,6 +70,9 @@ namespace SourceGit.Commands
                 throw new SvnException($"Cannot run `{executable}`: {e.Message}", e);
             }
 
+            // A pending read of a pipe does not watch the token: killing the process is what ends it.
+            using var cancelling = token.Register(() => Kill(proc));
+
             try
             {
                 using var stdout = new MemoryStream();
@@ -75,6 +81,7 @@ namespace SourceGit.Commands
 
                 await Task.WhenAll(readOut, readErr).ConfigureAwait(false);
                 await proc.WaitForExitAsync(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
 
                 if (proc.ExitCode != 0)
                 {
@@ -87,16 +94,20 @@ namespace SourceGit.Commands
             }
             catch (OperationCanceledException)
             {
-                try
-                {
-                    proc.Kill(true);
-                }
-                catch
-                {
-                    // The process may have already exited.
-                }
-
+                Kill(proc);
                 throw;
+            }
+        }
+
+        private static void Kill(Process proc)
+        {
+            try
+            {
+                proc.Kill(true);
+            }
+            catch
+            {
+                // The process may have already exited.
             }
         }
 

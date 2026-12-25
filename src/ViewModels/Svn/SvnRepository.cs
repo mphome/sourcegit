@@ -24,6 +24,7 @@ namespace SourceGit.ViewModels
                 {
                     OnPropertyChanged(nameof(IsDashboardVisible));
                     OnPropertyChanged(nameof(IsLocalChangesVisible));
+                    OpenHistory();
                 }
             }
         }
@@ -37,8 +38,20 @@ namespace SourceGit.ViewModels
             private set
             {
                 if (SetProperty(ref _info, value))
+                {
                     OnPropertyChanged(nameof(BranchLabel));
+                    OnPropertyChanged(nameof(BranchTooltip));
+                }
             }
+        }
+
+        public string BranchTooltip => _info == null ? FullPath : $"{FullPath}\n{_info.Url}";
+
+        /// <summary>History of the current branch. Null until the dashboard is opened: it reads the server.</summary>
+        public SvnHistory History
+        {
+            get => _history;
+            private set => SetProperty(ref _history, value);
         }
 
         public string BranchLabel => _info == null ? "--" : $"{_info.Branch} · r{_info.Revision}";
@@ -143,12 +156,16 @@ namespace SourceGit.ViewModels
             var token = _cancellation.Token;
             IsLoading = true;
             _ = Task.Run(() => LoadAsync(token), token);
+
+            if (IsDashboardVisible && _history != null)
+                _ = _history.RefreshAsync();
         }
 
         public void Close()
         {
             _cancellation?.Cancel();
             _cancellation = null;
+            _history?.Close();
         }
 
         public void OpenInFileManager()
@@ -161,9 +178,12 @@ namespace SourceGit.ViewModels
             try
             {
                 var info = await Commands.SvnInfoCommand.GetResultAsync(FullPath, token).ConfigureAwait(false);
+
+                // The history does not wait for `svn status`, which is slow in a big working copy.
+                Post(token, () => ApplyInfo(info));
                 var changes = await Commands.SvnStatusCommand.GetResultAsync(FullPath, token).ConfigureAwait(false);
                 var groups = Models.SvnChangeGroup.Build(changes);
-                Post(token, () => Apply(info, changes.Count, groups));
+                Post(token, () => Apply(changes.Count, groups));
 
                 var workingCopies = await FindWorkingCopiesAsync(info, token).ConfigureAwait(false);
                 Post(token, () => WorkingCopies = workingCopies);
@@ -188,7 +208,53 @@ namespace SourceGit.ViewModels
             });
         }
 
-        private void Apply(Models.SvnInfo info, int count, List<Models.SvnChangeGroup> groups)
+        private void ApplyInfo(Models.SvnInfo info)
+        {
+            Info = info;
+
+            // Another branch is another history, another revision only moves the mark.
+            if (_history != null && _historyUrl != info.Url)
+            {
+                _history.Close();
+                History = null;
+            }
+            else if (_history != null)
+            {
+                _history.WorkingRevision = ParseRevision(info);
+            }
+
+            OpenHistory();
+        }
+
+        private void OpenHistory()
+        {
+            if (!IsDashboardVisible || _history != null || _info == null || _cancellation == null)
+                return;
+
+            var cache = new Commands.SvnCache(Path.Combine(Native.OS.BasicDirectories.CacheDir, "svn"));
+            var history = new SvnHistory(
+                _info.RepositoryUUID,
+                _info.RepositoryRoot,
+                SvnHistory.GetPath(_info),
+                cache,
+                (args, token) => Commands.SvnCommand.RunAsync(FullPath, args, token))
+            {
+                CreateDiff = (option, previous) => new DiffContext(FullPath, option, previous),
+                DetailTabIndex = Preferences.Instance.ShowChangesInCommitDetailByDefault ? 1 : 0,
+            };
+            history.WorkingRevision = ParseRevision(_info);
+
+            _historyUrl = _info.Url;
+            History = history;
+            _ = history.RefreshAsync();
+        }
+
+        private static long ParseRevision(Models.SvnInfo info)
+        {
+            return long.TryParse(info.Revision, out var revision) ? revision : 0;
+        }
+
+        private void Apply(int count, List<Models.SvnChangeGroup> groups)
         {
             var oldGroup = _selectedGroup;
             var oldPath = _selectedChange?.Path;
@@ -197,7 +263,6 @@ namespace SourceGit.ViewModels
             group ??= groups.Count > 0 ? groups[0] : null;
             var change = group?.Changes.Find(x => x.Path == oldPath);
 
-            Info = info;
             ErrorText = null;
             IsLoading = false;
             HasNoChanges = count == 0;
@@ -299,6 +364,8 @@ namespace SourceGit.ViewModels
         private ChangeSelection _changeSelection = new(null);
         private Models.SvnChange _selectedChange = null;
         private DiffContext _diffContext = null;
+        private SvnHistory _history = null;
+        private string _historyUrl = null;
         private List<SvnWorkingCopyItem> _workingCopies = [];
     }
 }

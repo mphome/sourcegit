@@ -1,0 +1,218 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:m="using:SourceGit.Models"
+             xmlns:vm="using:SourceGit.ViewModels"
+             xmlns:v="using:SourceGit.Views"
+             xmlns:c="using:SourceGit.Converters"
+             x:Class="SourceGit.Views.SvnHistory"
+             x:DataType="vm:SvnHistory">
+  <Grid RowDefinitions="2*,4,*" Background="{DynamicResource Brush.Contents}">
+    <Grid Grid.Row="0" RowDefinitions="28,Auto,Auto,*" MinHeight="100">
+      <!-- Path -->
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="8,0">
+        <TextBlock Grid.Column="0" VerticalAlignment="Center" FontWeight="Bold" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+        <v:LoadingIcon Grid.Column="1" Width="14" Height="14" IsVisible="{Binding IsLoading}"/>
+      </Grid>
+
+      <TextBlock Grid.Row="1"
+                 Margin="8,0,8,4"
+                 Foreground="{DynamicResource Brush.FG2}"
+                 Text="This branch does not exist on the server anymore. Shown as of the working copy revision."
+                 TextWrapping="Wrap"
+                 IsVisible="{Binding IsBranchMissing}"/>
+
+      <Border Grid.Row="2"
+              Padding="8,4"
+              Background="{DynamicResource Brush.Conflict}"
+              IsVisible="{Binding ErrorText, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Grid ColumnDefinitions="*,Auto">
+          <ScrollViewer Grid.Column="0" MaxHeight="80">
+            <SelectableTextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+          </ScrollViewer>
+          <Button Grid.Column="1" Classes="flat" Margin="8,0,0,0" VerticalAlignment="Center" Content="Retry" Command="{Binding Retry}"/>
+        </Grid>
+      </Border>
+
+      <!-- Revisions -->
+      <Grid Grid.Row="3" RowDefinitions="*,Auto">
+        <DataGrid Grid.Row="0"
+                  x:Name="RevisionList"
+                  Classes="static_scrollbar"
+                  ScrollViewer.AllowAutoHide="False"
+                  Background="Transparent"
+                  ItemsSource="{Binding Revisions}"
+                  SelectedItem="{Binding SelectedRevision, Mode=TwoWay}"
+                  SelectionMode="Single"
+                  CanUserReorderColumns="False"
+                  CanUserResizeColumns="False"
+                  CanUserSortColumns="False"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True"
+                  HeadersVisibility="Column"
+                  HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto"
+                  ColumnHeaderHeight="24"
+                  RowHeight="26"
+                  LoadingRow="OnLoadingRow">
+          <DataGrid.Styles>
+            <Style Selector="DataGrid.static_scrollbar">
+              <Style Selector="^ /template/ DataGridRowsPresenter#PART_RowsPresenter">
+                <Setter Property="Grid.RowSpan" Value="1" />
+                <Setter Property="Grid.ColumnSpan" Value="2" />
+                <Setter Property="Background" Value="{DynamicResource Brush.Contents}"/>
+              </Style>
+              <Style Selector="^ /template/ DataGridColumnHeadersPresenter#PART_ColumnHeadersPresenter">
+                <Setter Property="Grid.Column" Value="0" />
+              </Style>
+              <Style Selector="^ /template/ Rectangle#PART_ColumnHeadersAndRowsSeparator">
+                <Setter Property="Fill" Value="{DynamicResource Brush.Border0}"/>
+                <Setter Property="Height" Value="0.65"/>
+              </Style>
+              <Style Selector="^ /template/ ScrollBar">
+                <Setter Property="Background" Value="{DynamicResource Brush.Contents}"/>
+              </Style>
+            </Style>
+
+            <Style Selector="DataGridColumnHeader">
+              <Setter Property="MinHeight" Value="24"/>
+              <Setter Property="Background" Value="Transparent"/>
+              <Setter Property="Template">
+                <ControlTemplate>
+                  <Border x:Name="HeaderBorder"
+                          Background="{TemplateBinding Background}"
+                          BorderThickness="0"
+                          CornerRadius="0">
+                    <Grid ColumnDefinitions="*,4">
+                      <ContentPresenter x:Name="PART_ContentPresenter"
+                                        Grid.Column="0"
+                                        Content="{TemplateBinding Content}"
+                                        ContentTemplate="{TemplateBinding ContentTemplate}" />
+
+                      <Rectangle Name="VerticalSeparator"
+                                 Grid.Column="1"
+                                 Width="1"
+                                 HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                                 Fill="{DynamicResource Brush.Border0}"
+                                 IsVisible="{TemplateBinding AreSeparatorsVisible}" />
+                    </Grid>
+                  </Border>
+                </ControlTemplate>
+              </Setter>
+
+              <Style Selector="^:nth-child(4)">
+                <Setter Property="AreSeparatorsVisible" Value="False"/>
+              </Style>
+            </Style>
+
+            <Style Selector="DataGridCell">
+              <Setter Property="Template">
+                <ControlTemplate>
+                  <Grid x:Name="PART_CellRoot">
+                    <ContentPresenter Margin="0"
+                                      HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Foreground="{TemplateBinding Foreground}" />
+                  </Grid>
+                </ControlTemplate>
+              </Setter>
+            </Style>
+          </DataGrid.Styles>
+
+          <DataGrid.Columns>
+            <DataGridTemplateColumn Width="*" IsReadOnly="True">
+              <DataGridTemplateColumn.Header>
+                <TextBlock Classes="table_header" Text="MESSAGE" HorizontalAlignment="Center"/>
+              </DataGridTemplateColumn.Header>
+
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate DataType="m:SvnRevision">
+                  <Grid ColumnDefinitions="18,*" Margin="4,0" Background="Transparent" ClipToBounds="True">
+                    <TextBlock Grid.Column="0"
+                               Text="●"
+                               VerticalAlignment="Center"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource Brush.Accent}"
+                               ToolTip.Tip="Revision of the working copy"
+                               IsVisible="{Binding IsWorkingRevision}"/>
+                    <TextBlock Grid.Column="1"
+                               Margin="4,0,0,0"
+                               VerticalAlignment="Center"
+                               Text="{Binding Subject}"
+                               TextTrimming="CharacterEllipsis"/>
+                  </Grid>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+
+            <DataGridTemplateColumn MinWidth="80" IsReadOnly="True">
+              <DataGridTemplateColumn.Header>
+                <TextBlock Classes="table_header" Text="{DynamicResource Text.Histories.Header.Author}" HorizontalAlignment="Center"/>
+              </DataGridTemplateColumn.Header>
+
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate DataType="m:SvnRevision">
+                  <Border Padding="8,0" Background="Transparent" ClipToBounds="True">
+                    <TextBlock VerticalAlignment="Center" Text="{Binding Author}"/>
+                  </Border>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+
+            <DataGridTemplateColumn MinWidth="70" IsReadOnly="True">
+              <DataGridTemplateColumn.Header>
+                <TextBlock Classes="table_header" Text="REVISION" HorizontalAlignment="Center"/>
+              </DataGridTemplateColumn.Header>
+
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate DataType="m:SvnRevision">
+                  <Border Padding="8,0" Background="Transparent" ClipToBounds="True">
+                    <TextBlock VerticalAlignment="Center"
+                               FontFamily="{DynamicResource Fonts.Monospace}"
+                               Text="{Binding Revision, StringFormat=r{0}}"/>
+                  </Border>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+
+            <DataGridTemplateColumn MinWidth="160" IsReadOnly="True">
+              <DataGridTemplateColumn.Header>
+                <TextBlock Classes="table_header" Text="DATE" HorizontalAlignment="Center"/>
+              </DataGridTemplateColumn.Header>
+
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate DataType="m:SvnRevision">
+                  <Border Padding="8,0" Background="Transparent" ClipToBounds="True">
+                    <v:CommitTimeTextBlock FontFeatures="+tnum"
+                                           VerticalAlignment="Center"
+                                           IsVisible="{Binding HasDate}"
+                                           Timestamp="{Binding Timestamp}"
+                                           ShowAsDateTime="{Binding Source={x:Static vm:Preferences.Instance}, Path=!DisplayTimeAsPeriodInHistories, Mode=OneWay}"
+                                           DateTimeFormat="{Binding Source={x:Static vm:Preferences.Instance}, Path=DateTimeFormat, Mode=OneWay}"
+                                           Use24Hours="{Binding Source={x:Static vm:Preferences.Instance}, Path=Use24Hours, Mode=OneWay}"/>
+                  </Border>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+
+        <v:LoadingIcon Grid.Row="1" Width="14" Height="14" Margin="0,4" IsVisible="{Binding IsLoadingNext}"/>
+      </Grid>
+    </Grid>
+
+    <GridSplitter Grid.Row="1"
+                  MinHeight=".5"
+                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  Background="Transparent"
+                  BorderThickness="0,1,0,0"
+                  BorderBrush="{DynamicResource Brush.Border0}"
+                  Focusable="False"/>
+
+    <!-- The selected revision -->
+    <Panel Grid.Row="2" MinHeight="60" IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <v:SvnRevisionDetail DataContext="{Binding Detail}"/>
+    </Panel>
+  </Grid>
+</UserControl>

@@ -1,0 +1,62 @@
+using System;
+
+using Avalonia.Controls;
+using Avalonia.Input;
+
+namespace SourceGit.Views
+{
+    /// <summary>Menu and hotkeys of the files of a revision.</summary>
+    public partial class SvnRevisionDetail : UserControl
+    {
+        public SvnRevisionDetail()
+        {
+            InitializeComponent();
+        }
+
+        private void OnChangeContextRequested(object sender, ContextRequestedEventArgs e)
+        {
+            if (DataContext is not ViewModels.SvnRevisionDetail { ChangeSelection: { Count: > 0 } selection } vm)
+                return;
+
+            var menu = new ContextMenu();
+
+            var copyPath = new MenuItem();
+            copyPath.Header = App.Text("CopyPath");
+            copyPath.Icon = this.CreateMenuIcon("Icons.Copy");
+            copyPath.Tag = OperatingSystem.IsMacOS() ? "⌘+C" : "Ctrl+C";
+            copyPath.Click += async (_, ev) =>
+            {
+                ev.Handled = true;
+                await this.CopyTextAsync(vm.GetPathsText(selection, false));
+            };
+            menu.Items.Add(copyPath);
+
+            var copyFullPath = new MenuItem();
+            copyFullPath.Header = App.Text("CopyFullPath");
+            copyFullPath.Icon = this.CreateMenuIcon("Icons.Copy");
+            copyFullPath.Tag = OperatingSystem.IsMacOS() ? "⌘+⇧+C" : "Ctrl+Shift+C";
+            copyFullPath.Click += async (_, ev) =>
+            {
+                ev.Handled = true;
+                await this.CopyTextAsync(vm.GetPathsText(selection, true));
+            };
+            menu.Items.Add(copyFullPath);
+
+            menu.Open(sender as Control);
+            e.Handled = true;
+        }
+
+        private async void OnChangeKeyDown(object _, KeyEventArgs e)
+        {
+            if (DataContext is not ViewModels.SvnRevisionDetail { ChangeSelection: { Count: > 0 } selection } vm)
+                return;
+
+            var cmdKey = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            if (e.Key is Key.C && e.KeyModifiers.HasFlag(cmdKey))
+            {
+                e.Handled = true;
+                await this.CopyTextAsync(vm.GetPathsText(selection, e.KeyModifiers.HasFlag(KeyModifiers.Shift)));
+            }
+        }
+    }
+}

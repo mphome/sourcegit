@@ -30,7 +30,7 @@
                  VerticalAlignment="Center"
                  Text="{Binding BranchLabel}"
                  TextTrimming="CharacterEllipsis"
-                 ToolTip.Tip="{Binding BranchLabel}"/>
+                 ToolTip.Tip="{Binding BranchTooltip}"/>
     </Grid>
   </Grid>
 </UserControl>
