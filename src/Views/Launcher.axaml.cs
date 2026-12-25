@@ -307,6 +307,12 @@ namespace SourceGit.Views
                     e.Handled = true;
                     return;
                 }
+                else if (vm.ActivePage.Data is ViewModels.SvnRepository svn)
+                {
+                    svn.Refresh();
+                    e.Handled = true;
+                    return;
+                }
                 else if (vm.ActivePage.Data is ViewModels.Welcome welcome)
                 {
                     e.Handled = true;

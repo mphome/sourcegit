@@ -1,0 +1,123 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:m="using:SourceGit.Models"
+             xmlns:vm="using:SourceGit.ViewModels"
+             xmlns:v="using:SourceGit.Views"
+             xmlns:c="using:SourceGit.Converters"
+             x:Class="SourceGit.Views.SvnLocalChanges"
+             x:DataType="vm:SvnRepository">
+  <Grid Background="{DynamicResource Brush.SubPanel}">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="{Binding Source={x:Static vm:Preferences.Instance}, Path=Layout.StashesLeftWidth, Mode=TwoWay}" MinWidth="300"/>
+      <ColumnDefinition Width="4"/>
+      <ColumnDefinition Width="*" MinWidth="300"/>
+    </Grid.ColumnDefinitions>
+
+    <!-- Left -->
+    <Grid Grid.Column="0" RowDefinitions="28,*,28,2*" Background="{DynamicResource Brush.Window}">
+      <!-- Changelists Bar -->
+      <Grid Grid.Row="0" ColumnDefinitions="Auto,*">
+        <Path Grid.Column="0" Margin="8,0,0,0" Width="14" Height="14" Fill="{DynamicResource Brush.FG2}" Data="{StaticResource Icons.List}"/>
+        <TextBlock Grid.Column="1" Foreground="{DynamicResource Brush.FG2}" FontWeight="Bold" Margin="4,0,0,0" VerticalAlignment="Center">
+          <Run Text="CHANGELISTS"/>
+          <Run Text="{Binding ChangelistCount, StringFormat='({0})', Mode=OneWay}"/>
+        </TextBlock>
+      </Grid>
+
+      <!-- Groups -->
+      <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Brush.Border0}" Background="{DynamicResource Brush.Contents}">
+        <ListBox Background="Transparent"
+                 ItemsSource="{Binding Groups}"
+                 SelectedItem="{Binding SelectedGroup, Mode=TwoWay}"
+                 SelectionMode="Single"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Height" Value="24"/>
+              <Setter Property="Margin" Value="0"/>
+              <Setter Property="Padding" Value="0"/>
+            </Style>
+          </ListBox.Styles>
+
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="m:SvnChangeGroup">
+              <Grid ColumnDefinitions="30,*,Auto" Background="Transparent">
+                <Path Grid.Column="0" Width="12" Height="12" Data="{StaticResource Icons.Changes}" IsVisible="{Binding IsChangelist}"/>
+                <Path Grid.Column="0" Width="12" Height="12" Data="{StaticResource Icons.File}" Fill="{DynamicResource Brush.FG2}" IsVisible="{Binding !IsChangelist}"/>
+                <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="2" VerticalAlignment="Center" Margin="8,0" Text="{Binding Changes.Count}" Foreground="{DynamicResource Brush.FG2}"/>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+
+      <!-- Changes Bar -->
+      <Border Grid.Row="2" BorderThickness="0,1" BorderBrush="{DynamicResource Brush.Border0}">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Path Grid.Column="0" Margin="8,0,0,0" Width="14" Height="14" Fill="{DynamicResource Brush.FG2}" Data="{StaticResource Icons.Changes}"/>
+          <TextBlock Grid.Column="1" Foreground="{DynamicResource Brush.FG2}" FontWeight="Bold" Margin="4,0,0,0" VerticalAlignment="Center">
+            <Run Text="CHANGES"/>
+            <Run Text="{Binding Changes, Converter={x:Static c:ListConverters.ToCount}, Mode=OneWay}"/>
+          </TextBlock>
+
+          <v:ChangeViewModeSwitcher Grid.Column="2"
+                                    Width="26" Height="14"
+                                    Margin="0,1,0,0"
+                                    ViewMode="{Binding Source={x:Static vm:Preferences.Instance}, Path=ChangeViewMode, Mode=TwoWay}"/>
+        </Grid>
+      </Border>
+
+      <!-- Changes -->
+      <Border Grid.Row="3" Background="{DynamicResource Brush.Contents}">
+        <v:ChangeCollectionView IsUnstagedChange="True"
+                                ViewMode="{Binding Source={x:Static vm:Preferences.Instance}, Path=ChangeViewMode, Mode=OneWay}"
+                                EnableCompactFolders="{Binding Source={x:Static vm:Preferences.Instance}, Path=EnableCompactFoldersInChangesTree}"
+                                Changes="{Binding Changes, Mode=OneWay}"
+                                Selection="{Binding ChangeSelection, Mode=TwoWay}"/>
+      </Border>
+    </Grid>
+
+    <GridSplitter Grid.Column="1"
+                  MinWidth=".5"
+                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  Background="Transparent"
+                  BorderThickness="1,0,0,0"
+                  BorderBrush="{DynamicResource Brush.Border0}"
+                  Focusable="False"/>
+
+    <!-- Right: the diff comes in the next step -->
+    <Grid Grid.Column="2" Margin="4,4,6,4">
+      <StackPanel Orientation="Vertical"
+                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                  IsVisible="{Binding SelectedChange, Converter={x:Static ObjectConverters.IsNull}}">
+        <Path Width="64" Height="64" Data="{StaticResource Icons.Diff}" Fill="{DynamicResource Brush.FG2}"/>
+        <TextBlock Margin="0,16,0,0"
+                   Text="{DynamicResource Text.Diff.Welcome}"
+                   FontSize="18" FontWeight="Bold"
+                   Foreground="{DynamicResource Brush.FG2}"
+                   HorizontalAlignment="Center"
+                   IsVisible="{Binding !HasNoChanges}"/>
+        <TextBlock Margin="0,16,0,0"
+                   Text="No local changes"
+                   FontSize="18" FontWeight="Bold"
+                   Foreground="{DynamicResource Brush.FG2}"
+                   HorizontalAlignment="Center"
+                   IsVisible="{Binding HasNoChanges}"/>
+      </StackPanel>
+
+      <Border VerticalAlignment="Top"
+              Padding="8,4"
+              CornerRadius="4"
+              BorderThickness="1" BorderBrush="{DynamicResource Brush.Border0}"
+              Background="{DynamicResource Brush.Contents}"
+              IsVisible="{Binding SelectedChange, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Grid ColumnDefinitions="*,Auto">
+          <SelectableTextBlock Grid.Column="0" Text="{Binding SelectedChange.Path, FallbackValue=''}" TextWrapping="Wrap"/>
+          <TextBlock Grid.Column="1" Margin="16,0,0,0" Text="{Binding SelectedChange.StatusText, FallbackValue=''}" Foreground="{DynamicResource Brush.FG2}"/>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

@@ -8,7 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace SourceGit.ViewModels
 {
-    public class Launcher : ObservableObject
+    public partial class Launcher : ObservableObject
     {
         public AvaloniaList<LauncherPage> Pages
         {
@@ -90,6 +90,10 @@ namespace SourceGit.ViewModels
                     var node = Preferences.Instance.FindOrAddNodeByRepositoryPath(test.StdOut.Trim(), null, false);
                     Welcome.Instance.Refresh();
                     OpenRepositoryInTab(node, null);
+                    return true;
+                }
+                else if (TryOpenSvnFromPath(repo))
+                {
                     return true;
                 }
                 else
@@ -176,6 +180,8 @@ namespace SourceGit.ViewModels
             {
                 if (p.Data is Repository r)
                     _activeWorkspace.Repositories.Add(r.FullPath);
+                else if (p.Data is SvnRepository s)
+                    _activeWorkspace.Repositories.Add(s.FullPath);
             }
 
             _ignoreIndexChange = false;
@@ -207,6 +213,9 @@ namespace SourceGit.ViewModels
             if (Pages.Count == 1)
             {
                 var last = Pages[0];
+                if (TryResetLastSvnTab(last))
+                    return;
+
                 if (last.Data is Repository repo)
                 {
                     _activeWorkspace.Repositories.Clear();
@@ -319,6 +328,12 @@ namespace SourceGit.ViewModels
                 return;
             }
 
+            if (Models.SvnWorkingCopy.IsRoot(node.Id))
+            {
+                OpenSvnInTab(node, page);
+                return;
+            }
+
             var isBare = new Commands.IsBareRepository(node.Id).GetResult();
             var gitDir = isBare ? node.Id : GetRepositoryGitDir(node.Id);
             if (string.IsNullOrEmpty(gitDir))
@@ -363,6 +378,8 @@ namespace SourceGit.ViewModels
             {
                 if (p.Data is Repository r)
                     _activeWorkspace.Repositories.Add(r.FullPath);
+                else if (p.Data is SvnRepository s)
+                    _activeWorkspace.Repositories.Add(s.FullPath);
             }
 
             if (_activePage == page)
@@ -508,6 +525,7 @@ namespace SourceGit.ViewModels
                 repo.Close();
             }
 
+            CloseSvnInTab(page, removeFromWorkspace);
             page.Popup?.Cleanup();
             page.Popup = null;
             page.Data = null;
@@ -520,6 +538,8 @@ namespace SourceGit.ViewModels
 
             if (_activePage is { Data: Repository repo })
                 _activeWorkspace.ActiveIdx = _activeWorkspace.Repositories.IndexOf(repo.FullPath);
+            else if (_activePage is { Data: SvnRepository svn })
+                _activeWorkspace.ActiveIdx = _activeWorkspace.Repositories.IndexOf(svn.FullPath);
 
             CommandPalette = null;
         }

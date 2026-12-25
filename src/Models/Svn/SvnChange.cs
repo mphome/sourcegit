@@ -1,0 +1,26 @@
+namespace SourceGit.Models
+{
+    /// <summary>
+    ///     One entry of `svn status`. The state shared with the display controls is kept in `WorkTree`,
+    ///     the exact SVN status is kept here.
+    /// </summary>
+    public class SvnChange : Change
+    {
+        /// <summary>Value of `wc-status/@item`.</summary>
+        public string Item { get; set; } = "";
+
+        /// <summary>Changelist name, or null when the entry belongs to none.</summary>
+        public string Changelist { get; set; } = null;
+
+        public bool IsDirectory { get; set; } = false;
+        public bool IsTreeConflicted { get; set; } = false;
+
+        /// <summary>Destination of a moved source, or empty.</summary>
+        public string MovedTo { get; set; } = "";
+
+        /// <summary>Exact SVN status shown to the user.</summary>
+        public string StatusText { get; set; } = "";
+
+        public bool IsStructural => IsTreeConflicted || Item is "added" or "deleted" or "replaced" or "missing";
+    }
+}

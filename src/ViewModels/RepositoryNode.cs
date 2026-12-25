@@ -172,6 +172,12 @@ namespace SourceGit.ViewModels
                 return;
             }
 
+            if (Models.SvnWorkingCopy.IsRoot(_id))
+            {
+                Status = null;
+                return;
+            }
+
             if (!force)
             {
                 var passed = DateTime.Now - _lastUpdateStatus;

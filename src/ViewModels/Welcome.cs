@@ -139,7 +139,11 @@ namespace SourceGit.ViewModels
             if (isBare)
                 return new Commands.Command.Result { IsSuccess = true, StdOut = path };
 
-            return await new Commands.QueryRepositoryRootPath(path).GetResultAsync();
+            var test = await new Commands.QueryRepositoryRootPath(path).GetResultAsync();
+            if (!test.IsSuccess && Models.SvnWorkingCopy.FindRoot(path) is { } svnRoot)
+                return new Commands.Command.Result { IsSuccess = true, StdOut = svnRoot };
+
+            return test;
         }
 
         public async Task AddRepositoryAsync(string path, RepositoryNode parent, bool moveNode, bool open)

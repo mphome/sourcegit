@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:m="using:SourceGit.Models"
+             xmlns:vm="using:SourceGit.ViewModels"
+             xmlns:v="using:SourceGit.Views"
+             xmlns:c="using:SourceGit.Converters"
+             x:Class="SourceGit.Views.SvnRepositoryToolbar"
+             x:DataType="vm:SvnRepository">
+  <Grid ColumnDefinitions="*,Auto,*">
+    <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="4,0,0,0">
+      <Button Classes="icon_button" Width="32" Command="{Binding OpenInFileManager}" ToolTip.Tip="{DynamicResource Text.Repository.Explore}">
+        <Path Width="14" Height="14" Data="{StaticResource Icons.Folder.Open}"/>
+      </Button>
+    </StackPanel>
+
+    <Button Grid.Column="1" Classes="icon_button" Width="32" Command="{Binding Refresh}" ToolTip.Tip="Refresh (F5)">
+      <Grid>
+        <Path Width="14" Height="14" Data="{StaticResource Icons.Loading}" IsVisible="{Binding !IsLoading}"/>
+        <v:LoadingIcon Width="14" Height="14" IsVisible="{Binding IsLoading}"/>
+      </Grid>
+    </Button>
+
+    <Grid Grid.Column="2" HorizontalAlignment="Right" ColumnDefinitions="Auto,Auto,*" Margin="0,0,12,0">
+      <Border Grid.Column="0" Padding="6,1" CornerRadius="4" VerticalAlignment="Center" Background="{DynamicResource Brush.Accent}">
+        <TextBlock Text="SVN" Foreground="White" FontSize="10" FontWeight="Bold"/>
+      </Border>
+      <Path Grid.Column="1" Width="13" Height="13" Margin="12,0,0,0" Data="{StaticResource Icons.Branch}"/>
+      <TextBlock Grid.Column="2"
+                 Margin="6,0,0,0"
+                 VerticalAlignment="Center"
+                 Text="{Binding BranchLabel}"
+                 TextTrimming="CharacterEllipsis"
+                 ToolTip.Tip="{Binding BranchLabel}"/>
+    </Grid>
+  </Grid>
+</UserControl>

@@ -86,6 +86,10 @@ namespace SourceGit.ViewModels
                 {
                     repoRoot = test.StdOut.Trim();
                 }
+                else if (Models.SvnWorkingCopy.FindRoot(_repoPath) is { } svnRoot)
+                {
+                    repoRoot = svnRoot;
+                }
                 else
                 {
                     var launcher = App.GetLauncher();

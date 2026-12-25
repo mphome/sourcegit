@@ -1,0 +1,128 @@
+using System;
+using System.Collections.Generic;
+
+namespace SourceGit.Models
+{
+    public enum SvnChangeGroupKind
+    {
+        Changelist,
+        NoChangelist,
+        Unversioned,
+    }
+
+    public class SvnChangeGroup
+    {
+        public SvnChangeGroupKind Kind { get; }
+        public string Name { get; }
+        public List<Change> Changes { get; } = [];
+
+        public bool IsChangelist => Kind == SvnChangeGroupKind.Changelist;
+
+        public SvnChangeGroup(SvnChangeGroupKind kind, string name)
+        {
+            Kind = kind;
+            Name = name;
+        }
+
+        /// <summary>
+        ///     Changelists by name, then `No changelist`, then `Unversioned`. Empty groups are omitted.
+        ///     A structural directory without a changelist is shown in every changelist that has files
+        ///     inside it (or inside its move destination) instead of `No changelist`.
+        /// </summary>
+        public static List<SvnChangeGroup> Build(IReadOnlyList<SvnChange> changes)
+        {
+            var changelists = new Dictionary<string, SvnChangeGroup>(StringComparer.Ordinal);
+            foreach (var change in changes)
+            {
+                if (change.Changelist == null || change.IsDirectory)
+                    continue;
+
+                if (!changelists.TryGetValue(change.Changelist, out var group))
+                {
+                    group = new SvnChangeGroup(SvnChangeGroupKind.Changelist, change.Changelist);
+                    changelists.Add(change.Changelist, group);
+                }
+
+                group.Changes.Add(change);
+            }
+
+            var noChangelist = new SvnChangeGroup(SvnChangeGroupKind.NoChangelist, "No changelist");
+            var unversioned = new SvnChangeGroup(SvnChangeGroupKind.Unversioned, "Unversioned");
+
+            foreach (var change in changes)
+            {
+                if (change.Changelist != null)
+                {
+                    // Directories cannot normally be in a changelist, but never hide one that is.
+                    if (change.IsDirectory)
+                    {
+                        if (!changelists.TryGetValue(change.Changelist, out var own))
+                        {
+                            own = new SvnChangeGroup(SvnChangeGroupKind.Changelist, change.Changelist);
+                            changelists.Add(change.Changelist, own);
+                        }
+
+                        own.Changes.Add(change);
+                    }
+
+                    continue;
+                }
+
+                if (change.Item == "unversioned" && !change.IsTreeConflicted)
+                {
+                    unversioned.Changes.Add(change);
+                    continue;
+                }
+
+                var projected = false;
+                if (change.IsDirectory && change.IsStructural)
+                {
+                    foreach (var group in changelists.Values)
+                    {
+                        if (ContainsFileOf(change, group))
+                        {
+                            group.Changes.Add(change);
+                            projected = true;
+                        }
+                    }
+                }
+
+                if (!projected)
+                    noChangelist.Changes.Add(change);
+            }
+
+            var groups = new List<SvnChangeGroup>(changelists.Values);
+            groups.Sort((l, r) => NumericSort.Compare(l.Name, r.Name));
+
+            if (noChangelist.Changes.Count > 0)
+                groups.Add(noChangelist);
+            if (unversioned.Changes.Count > 0)
+                groups.Add(unversioned);
+
+            foreach (var group in groups)
+                group.Changes.Sort((l, r) => NumericSort.Compare(l.Path, r.Path));
+
+            return groups;
+        }
+
+        private static bool ContainsFileOf(SvnChange directory, SvnChangeGroup group)
+        {
+            foreach (var change in group.Changes)
+            {
+                if (change is SvnChange { IsDirectory: false } file &&
+                    (IsInside(file.Path, directory.Path) || IsInside(file.Path, directory.MovedTo)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsInside(string path, string parent)
+        {
+            return parent.Length > 0 &&
+                path.Length > parent.Length &&
+                path[parent.Length] == '/' &&
+                path.StartsWith(parent, StringComparison.Ordinal);
+        }
+    }
+}
