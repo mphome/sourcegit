@@ -1610,7 +1610,7 @@ namespace SourceGit.Views
 
             if (change.Property == SelectedChunkProperty)
             {
-                if (SelectedChunk is { } chunk)
+                if (SelectedChunk is { } chunk && DataContext is not ViewModels.TextDiffContext { Option: Models.SvnDiffOption })
                 {
                     var syscmd = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
                     var top = chunk.Y + 4;

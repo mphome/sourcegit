@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,6 +23,16 @@ namespace SourceGit.Commands
         /// <summary>Returns stdout as raw bytes. Throws `SvnException` when `svn` fails.</summary>
         public static async Task<byte[]> RunAsync(string workingDirectory, IReadOnlyList<string> args, CancellationToken token)
         {
+            var (output, _) = await RunAsync(workingDirectory, args, long.MaxValue, token).ConfigureAwait(false);
+            return output;
+        }
+
+        /// <summary>
+        ///     Like the above, but an output longer than `maxBytes` is not kept: `Output` is then null
+        ///     and `Length` still tells its full size.
+        /// </summary>
+        public static async Task<(byte[] Output, long Length)> RunAsync(string workingDirectory, IReadOnlyList<string> args, long maxBytes, CancellationToken token)
+        {
             var executable = FindExecutable(Environment.GetEnvironmentVariable("PATH"));
             if (executable == null)
                 throw new SvnException("Cannot find `svn` in PATH. Please install the Subversion command line client.");
@@ -34,6 +45,8 @@ namespace SourceGit.Commands
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
+                // Messages of `svn` are in the ANSI code page on Windows.
+                StandardErrorEncoding = CodePagesEncodingProvider.Instance.GetEncoding(0) ?? Encoding.UTF8,
             };
 
             foreach (var arg in args)
@@ -53,7 +66,7 @@ namespace SourceGit.Commands
             try
             {
                 using var stdout = new MemoryStream();
-                var readOut = proc.StandardOutput.BaseStream.CopyToAsync(stdout, token);
+                var readOut = CopyAsync(proc.StandardOutput.BaseStream, stdout, maxBytes, token);
                 var readErr = proc.StandardError.ReadToEndAsync(token);
 
                 await Task.WhenAll(readOut, readErr).ConfigureAwait(false);
@@ -65,7 +78,8 @@ namespace SourceGit.Commands
                     throw new SvnException(error.Length > 0 ? error : $"`svn` exited with code {proc.ExitCode}.");
                 }
 
-                return stdout.ToArray();
+                var length = await readOut.ConfigureAwait(false);
+                return (length > maxBytes ? null : stdout.ToArray(), length);
             }
             catch (OperationCanceledException)
             {
@@ -80,6 +94,21 @@ namespace SourceGit.Commands
 
                 throw;
             }
+        }
+
+        private static async Task<long> CopyAsync(Stream source, Stream target, long maxBytes, CancellationToken token)
+        {
+            var buffer = new byte[64 * 1024];
+            var total = 0L;
+            int read;
+            while ((read = await source.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+            {
+                total += read;
+                if (total <= maxBytes)
+                    target.Write(buffer, 0, read);
+            }
+
+            return total;
         }
 
         /// <summary>The first `svn` found in the given PATH value, or null.</summary>

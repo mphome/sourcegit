@@ -226,7 +226,8 @@
             <Button x:Name="BtnOpenExternalMergeTool"
                     Classes="icon_button"
                     Width="28"
-                    Command="{Binding OpenExternalMergeTool}">
+                    Command="{Binding OpenExternalMergeTool}"
+                    IsVisible="{Binding !IsSvn}">
               <ToolTip.Tip>
                 <TextBlock>
                   <Run Text="{DynamicResource Text.Diff.UseMerger}"/>

@@ -6,7 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace SourceGit.ViewModels
 {
-    public class DiffContext : ObservableObject
+    public partial class DiffContext : ObservableObject
     {
         public string Title
         {
@@ -87,6 +87,9 @@ namespace SourceGit.ViewModels
 
         public void OpenExternalMergeTool()
         {
+            if (_option is Models.SvnDiffOption)
+                return;
+
             new Commands.DiffTool(_repo, _option).Open();
         }
 
@@ -116,6 +119,12 @@ namespace SourceGit.ViewModels
 
         private void LoadContent()
         {
+            if (_option is Models.SvnDiffOption svn)
+            {
+                LoadSvnContent(svn);
+                return;
+            }
+
             if (_option.Path.EndsWith('/'))
             {
                 OldMode = 0;

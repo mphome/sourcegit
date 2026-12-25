@@ -110,7 +110,17 @@ namespace SourceGit.ViewModels
         public Models.SvnChange SelectedChange
         {
             get => _selectedChange;
-            private set => SetProperty(ref _selectedChange, value);
+            private set
+            {
+                if (SetProperty(ref _selectedChange, value))
+                    DiffContext = value == null ? null : new DiffContext(FullPath, new Models.SvnDiffOption(value), _diffContext);
+            }
+        }
+
+        public DiffContext DiffContext
+        {
+            get => _diffContext;
+            private set => SetProperty(ref _diffContext, value);
         }
 
         public List<SvnWorkingCopyItem> WorkingCopies
@@ -194,10 +204,14 @@ namespace SourceGit.ViewModels
             LocalChangesCount = count;
             ChangelistCount = groups.FindAll(x => x.IsChangelist).Count;
             Groups = groups;
-            SelectGroup(group);
 
-            if (change != null)
-                ChangeSelection = new ChangeSelection(new List<Models.Change> { change });
+            // Not through `SelectGroup`: clearing the selection in between would close the diff.
+            _selectedGroup = group;
+            OnPropertyChanged(nameof(SelectedGroup));
+            Changes = group?.Changes;
+            _changeSelection = new ChangeSelection(change == null ? null : new List<Models.Change> { change });
+            OnPropertyChanged(nameof(ChangeSelection));
+            SelectedChange = change as Models.SvnChange;
         }
 
         private void Fail(string error)
@@ -285,6 +299,7 @@ namespace SourceGit.ViewModels
         private List<Models.Change> _changes = null;
         private ChangeSelection _changeSelection = new(null);
         private Models.SvnChange _selectedChange = null;
+        private DiffContext _diffContext = null;
         private List<SvnWorkingCopyItem> _workingCopies = [];
     }
 }
