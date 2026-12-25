@@ -173,6 +173,8 @@ namespace SourceGit.Views
             {
                 if (vm.ActivePage.Data is ViewModels.Repository repo)
                     Native.OS.OpenTerminal(repo.FullPath);
+                else if (vm.ActivePage.Data is ViewModels.SvnRepository svnTab)
+                    Native.OS.OpenTerminal(svnTab.FullPath);
                 else
                     ViewModels.Welcome.Instance.OpenTerminal();
 
@@ -291,6 +293,9 @@ namespace SourceGit.Views
                             return;
                     }
                 }
+
+                if (HandleSvnHotkey(vm, e))
+                    return;
             }
             else if (e.Key == Key.Escape)
             {

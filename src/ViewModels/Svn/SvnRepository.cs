@@ -41,7 +41,7 @@ namespace SourceGit.ViewModels
             }
         }
 
-        public string BranchLabel => _info == null ? "--" : $"{Uri.UnescapeDataString(_info.RelativeUrl)} · r{_info.Revision}";
+        public string BranchLabel => _info == null ? "--" : $"{_info.Branch} · r{_info.Revision}";
 
         public string ErrorText
         {
@@ -220,7 +220,6 @@ namespace SourceGit.ViewModels
             IsLoading = false;
             ErrorText = error;
             HasNoChanges = false;
-            Models.Notification.Send(FullPath, error, true);
         }
 
         private void SelectGroup(Models.SvnChangeGroup group)

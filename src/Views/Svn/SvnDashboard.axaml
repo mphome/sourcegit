@@ -80,7 +80,7 @@
       <SelectableTextBlock Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Text="{Binding FullPath}" TextTrimming="CharacterEllipsis"/>
 
       <TextBlock Grid.Row="2" Grid.Column="0" Classes="info_label" VerticalAlignment="Center" Text="Branch"/>
-      <SelectableTextBlock Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" Text="{Binding Info.RelativeUrl, FallbackValue=''}" TextTrimming="CharacterEllipsis"/>
+      <SelectableTextBlock Grid.Row="2" Grid.Column="2" VerticalAlignment="Center" Text="{Binding Info.Branch, FallbackValue=''}" TextTrimming="CharacterEllipsis"/>
 
       <TextBlock Grid.Row="3" Grid.Column="0" Classes="info_label" VerticalAlignment="Center" Text="Revision"/>
       <SelectableTextBlock Grid.Row="3" Grid.Column="2" VerticalAlignment="Center" Text="{Binding Info.Revision, FallbackValue=''}"/>

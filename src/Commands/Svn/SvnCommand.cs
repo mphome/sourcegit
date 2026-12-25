@@ -33,6 +33,10 @@ namespace SourceGit.Commands
         /// </summary>
         public static async Task<(byte[] Output, long Length)> RunAsync(string workingDirectory, IReadOnlyList<string> args, long maxBytes, CancellationToken token)
         {
+            // Checked first: a missing folder makes the process fail to start, which looks like a broken `svn`.
+            if (!Directory.Exists(workingDirectory))
+                throw new SvnException($"Folder not found: {workingDirectory}\nIt was deleted or renamed, or its drive is disconnected.");
+
             var executable = FindExecutable(Environment.GetEnvironmentVariable("PATH"));
             if (executable == null)
                 throw new SvnException("Cannot find `svn` in PATH. Please install the Subversion command line client.");

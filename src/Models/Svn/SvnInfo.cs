@@ -10,6 +10,9 @@ namespace SourceGit.Models
         public string RepositoryUUID { get; set; } = "";
         public string Revision { get; set; } = "";
 
+        /// <summary>`relative-url` as shown to the user, without percent-encoding.</summary>
+        public string Branch => Uri.UnescapeDataString(RelativeUrl);
+
         /// <summary>
         ///     Branch name for lists: `relative-url` without `^/` and `branches/`. Empty at the repository root.
         /// </summary>
@@ -17,11 +20,11 @@ namespace SourceGit.Models
         {
             get
             {
-                var name = RelativeUrl.StartsWith("^/", StringComparison.Ordinal) ? RelativeUrl.Substring(2) : RelativeUrl;
+                var name = Branch.StartsWith("^/", StringComparison.Ordinal) ? Branch.Substring(2) : Branch;
                 if (name.StartsWith("branches/", StringComparison.Ordinal))
                     name = name.Substring("branches/".Length);
 
-                return Uri.UnescapeDataString(name);
+                return name;
             }
         }
     }

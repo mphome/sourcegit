@@ -96,7 +96,9 @@
                                 ViewMode="{Binding Source={x:Static vm:Preferences.Instance}, Path=ChangeViewMode, Mode=OneWay}"
                                 EnableCompactFolders="{Binding Source={x:Static vm:Preferences.Instance}, Path=EnableCompactFoldersInChangesTree}"
                                 Changes="{Binding Changes, Mode=OneWay}"
-                                Selection="{Binding ChangeSelection, Mode=TwoWay}"/>
+                                Selection="{Binding ChangeSelection, Mode=TwoWay}"
+                                ContextRequested="OnChangeContextRequested"
+                                KeyDown="OnChangeKeyDown"/>
       </Border>
     </Grid>
 
