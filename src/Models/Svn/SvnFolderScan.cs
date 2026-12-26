@@ -6,13 +6,14 @@ using System.Threading;
 namespace SourceGit.Models
 {
     /// <summary>What lies on disk in folders which are going to be added.</summary>
-    public record SvnFolderScan(int Files, bool IsTruncated, bool HasMetadata)
+    public record SvnFolderScan(int Files, bool IsTruncated, bool HasMetadata, bool HasLink = false)
     {
         public const int MaxFiles = 10_000;
 
         /// <summary>
         ///     Counts the files, hidden ones too: the defaults of the enumeration would skip `.git`. Links and
-        ///     junctions are not entered. A folder which cannot be read is not an error. `HasMetadata` tells that one of
+        ///     junctions are not entered and not counted. `HasLink` tells that there is one inside, only on Windows,
+        ///     see `SvnLink`. A folder which cannot be read is not an error. `HasMetadata` tells that one of
         ///     the folders, or a folder inside, is `.git` or `.svn`: `svn add` would take it as any other content.
         /// </summary>
         public static SvnFolderScan Run(IEnumerable<string> folders, CancellationToken token, int maxFiles = MaxFiles)
@@ -20,6 +21,7 @@ namespace SourceGit.Models
             var options = new EnumerationOptions() { AttributesToSkip = 0, IgnoreInaccessible = true };
             var files = 0;
             var hasMetadata = false;
+            var hasLink = false;
 
             // By levels: a `.git` near the top is seen before the limit.
             var pending = new Queue<DirectoryInfo>();
@@ -35,12 +37,19 @@ namespace SourceGit.Models
                 var folder = pending.Dequeue();
                 try
                 {
-                    if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    // A selected link is refused by `svn add` of the application: nothing of it is looked at.
+                    if (SvnLink.IsLink(folder))
                         continue;
 
                     foreach (var entry in folder.EnumerateFileSystemInfos("*", options))
                     {
                         token.ThrowIfCancellationRequested();
+                        if (SvnLink.IsLink(entry))
+                        {
+                            hasLink |= OperatingSystem.IsWindows();
+                            continue;
+                        }
+
                         if (entry is DirectoryInfo child)
                         {
                             hasMetadata |= IsMetadata(child.Name);
@@ -48,7 +57,7 @@ namespace SourceGit.Models
                         }
                         else if (++files > maxFiles)
                         {
-                            return new SvnFolderScan(maxFiles, true, hasMetadata);
+                            return new SvnFolderScan(maxFiles, true, hasMetadata, hasLink);
                         }
                     }
                 }
@@ -58,7 +67,7 @@ namespace SourceGit.Models
                 }
             }
 
-            return new SvnFolderScan(files, false, hasMetadata);
+            return new SvnFolderScan(files, false, hasMetadata, hasLink);
         }
 
         private static bool IsMetadata(string name)

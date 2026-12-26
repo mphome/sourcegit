@@ -120,7 +120,7 @@ namespace SourceGit.Svn.Tests
                 Entry(@"src\old.txt", "deleted", "none", @"moved-to=""src\new.txt""") +
                 Entry(@"src\new.txt", "added", "none", @"copied=""true"" moved-from=""src\old.txt"""));
 
-            Assert.Equal(ChangeState.Deleted, changes[0].WorkTree);
+            Assert.Equal(ChangeState.Renamed, changes[0].WorkTree);
             Assert.Equal("src/new.txt", changes[0].MovedTo);
             Assert.False(changes[0].IsDirectory);
             Assert.Equal(ChangeState.Renamed, changes[1].WorkTree);

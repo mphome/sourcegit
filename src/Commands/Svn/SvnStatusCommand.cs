@@ -62,6 +62,9 @@ namespace SourceGit.Commands
 
             var changes = new List<Models.SvnChange>();
             var unchanged = new List<Models.SvnChange>();
+
+            // With history of another path: all of a moved or copied folder.
+            var copied = new HashSet<Models.SvnChange>();
             foreach (var (entry, changelist) in entries)
             {
                 var status = entry.Element("wc-status");
@@ -75,7 +78,9 @@ namespace SourceGit.Commands
                 var isConflicted = isTreeConflicted || item == "conflicted" || props == "conflicted";
                 if (item is "ignored" or "external")
                     continue;
-                if (!isConflicted && item is "normal" or "none" or "" && props is "normal" or "none" or "")
+                var isCopied = (string)status.Attribute("copied") == "true";
+                if (!isConflicted && item is "normal" or "none" or "" && props is "normal" or "none" or "" &&
+                    !(isCopied && changelist != null))
                 {
                     // Not a change, but it keeps its changelist alive, e.g. after `svn revert`.
                     if (changelist != null)
@@ -93,8 +98,9 @@ namespace SourceGit.Commands
                     Changelist = changelist,
                     IsTreeConflicted = isTreeConflicted,
                     MovedTo = movedTo,
+                    MovedFrom = movedFrom,
                     IsDirectory = isDirectory(path) || parents.Contains(path) || (movedTo.Length > 0 && isDirectory(movedTo)),
-                    WorkTree = isConflicted ? Models.ChangeState.Conflicted : GetState(item, movedFrom),
+                    WorkTree = isConflicted ? Models.ChangeState.Conflicted : GetState(item, movedFrom, movedTo),
                     StatusText = GetStatusText(item, props, isTreeConflicted, movedFrom, movedTo),
                 };
 
@@ -102,8 +108,11 @@ namespace SourceGit.Commands
                     change.OriginalPath = movedFrom;
 
                 changes.Add(change);
+                if (isCopied)
+                    copied.Add(change);
             }
 
+            DescribeMoves(changes, copied);
             return new Models.SvnStatus(changes, unchanged);
         }
 
@@ -112,11 +121,76 @@ namespace SourceGit.Commands
             return string.IsNullOrEmpty(path) ? "" : path.Replace('\\', '/').TrimEnd('/');
         }
 
-        private static Models.ChangeState GetState(string item, string movedFrom)
+        /// <summary>What an entry tells only together with the others.</summary>
+        private static void DescribeMoves(List<Models.SvnChange> changes, HashSet<Models.SvnChange> copied)
         {
+            var byPath = new Dictionary<string, Models.SvnChange>(StringComparer.Ordinal);
+            foreach (var change in changes)
+                byPath[change.Path] = change;
+
+            foreach (var change in changes)
+            {
+                if (change.IsConflicted)
+                    continue;
+
+                if (change.Item == "normal" && change.StatusText == "normal" && copied.Contains(change))
+                {
+                    // A file of a changelist inside a moved or copied folder.
+                    var root = FindParent(byPath, change.Path, x => x.MovedFrom.Length > 0 || x.Item is "added" or "replaced");
+                    if (root is { MovedFrom.Length: > 0 })
+                    {
+                        change.WorkTree = Models.ChangeState.Renamed;
+                        change.OriginalPath = root.MovedFrom + change.Path.Substring(root.Path.Length);
+                        change.StatusText = $"moved with its folder from {root.MovedFrom}";
+                    }
+                    else
+                    {
+                        change.WorkTree = Models.ChangeState.Added;
+                        change.StatusText = "added with its copied folder";
+                    }
+                }
+                else if (change.Item == "deleted" && change.MovedTo.Length == 0 && !copied.Contains(change))
+                {
+                    if (FindParent(byPath, change.Path, x => x.MovedTo.Length > 0) is { } folder)
+                    {
+                        change.WorkTree = Models.ChangeState.Renamed;
+                        change.StatusText = $"deleted, its folder moved to {folder.MovedTo}";
+                    }
+                }
+
+                // Sides of a moved file in two changelists: each tells about the other.
+                if (change.IsDirectory || change.Changelist == null)
+                    continue;
+
+                foreach (var path in new[] { change.MovedTo, change.MovedFrom })
+                {
+                    if (byPath.TryGetValue(path, out var other) && other.Changelist != null && other.Changelist != change.Changelist)
+                        change.StatusText += $" (the other side is in changelist '{other.Changelist}')";
+                }
+            }
+        }
+
+        /// <summary>The nearest listed folder above `path` which matches, or null.</summary>
+        private static Models.SvnChange FindParent(Dictionary<string, Models.SvnChange> byPath, string path, Predicate<Models.SvnChange> match)
+        {
+            for (var sep = path.LastIndexOf('/'); sep > 0; sep = path.LastIndexOf('/', sep - 1))
+            {
+                if (byPath.TryGetValue(path.Substring(0, sep), out var parent) && match(parent))
+                    return parent;
+            }
+
+            return null;
+        }
+
+        /// <summary>Both sides of a move are shown as renamed.</summary>
+        private static Models.ChangeState GetState(string item, string movedFrom, string movedTo)
+        {
+            if (movedFrom.Length > 0 && item is "added" or "replaced" || movedTo.Length > 0 && item is "deleted")
+                return Models.ChangeState.Renamed;
+
             return item switch
             {
-                "added" => movedFrom.Length > 0 ? Models.ChangeState.Renamed : Models.ChangeState.Added,
+                "added" => Models.ChangeState.Added,
                 "deleted" or "missing" or "incomplete" => Models.ChangeState.Deleted,
                 "unversioned" => Models.ChangeState.Untracked,
                 "obstructed" => Models.ChangeState.TypeChanged,

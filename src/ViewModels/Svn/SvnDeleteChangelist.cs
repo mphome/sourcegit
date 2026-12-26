@@ -13,8 +13,8 @@ namespace SourceGit.ViewModels
             _repository = repository;
             Name = group.Name;
 
-            // Folders are only shown in the group, they do not belong to the changelist.
-            var files = group.Changes.FindAll(x => x is Models.SvnChange { IsDirectory: false });
+            // Folders and sides of moves may be only shown in the group, without belonging to the changelist.
+            var files = group.Changes.FindAll(x => x is Models.SvnChange { IsDirectory: false } file && file.Changelist == group.Name);
             var count = files.Count + group.Unchanged.Count;
             Text = $"Files to move to 'No changelist': {count}. Their content is not changed.";
         }

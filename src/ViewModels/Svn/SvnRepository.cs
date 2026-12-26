@@ -347,6 +347,7 @@ namespace SourceGit.ViewModels
                     throw new Commands.SvnException("Nothing to add: the selected files are not unversioned anymore.");
 
                 var errors = new List<string>();
+                await RejectLinksAsync(files, folders, errors);
                 foreach (var batch in Commands.SvnAddCommand.GetFileArguments(files))
                     await AddBatchAsync(batch, files, errors);
 
@@ -430,6 +431,21 @@ namespace SourceGit.ViewModels
         {
             if (CheckChangelistName(name) is { } error)
                 throw new Commands.SvnException(error);
+        }
+
+        /// <summary>`svn add` of a junction succeeds and leaves it obstructed: links are taken out of the targets.</summary>
+        private async Task RejectLinksAsync(List<string> files, List<string> folders, List<string> errors)
+        {
+            var links = await Task.Run(() => files
+                .Concat(folders)
+                .Where(x => Models.SvnLink.IsRejected(Path.Combine(FullPath, x)))
+                .ToHashSet(StringComparer.Ordinal));
+
+            foreach (var link in links)
+                errors.Add($"'{link}' is a link or junction: SVN cannot add it.");
+
+            files.RemoveAll(links.Contains);
+            folders.RemoveAll(links.Contains);
         }
 
         /// <summary>

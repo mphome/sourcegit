@@ -40,7 +40,9 @@ namespace SourceGit.Models
         ///     Changelists by name, then `No changelist`, then `Unversioned`. Empty groups are omitted; a changelist
         ///     with unchanged files only is not empty.
         ///     A structural directory without a changelist is shown in every changelist that has files
-        ///     inside it (or inside its move destination) instead of `No changelist`.
+        ///     inside it (or inside the other side of its move) instead of `No changelist`. A side of a moved file
+        ///     without a changelist is shown in the changelist of the other side. What is shown so does not belong
+        ///     to the changelist: its `Changelist` stays null.
         /// </summary>
         public static List<SvnChangeGroup> Build(IReadOnlyList<SvnChange> changes, IReadOnlyList<SvnChange> unchanged = null)
         {
@@ -57,6 +59,13 @@ namespace SourceGit.Models
                 }
 
                 group.Changes.Add(change);
+            }
+
+            var moved = new Dictionary<string, SvnChange>(StringComparer.Ordinal);
+            foreach (var change in changes)
+            {
+                if (!change.IsDirectory && change.Changelist != null && (change.MovedTo.Length > 0 || change.MovedFrom.Length > 0))
+                    moved[change.Path] = change;
             }
 
             var noChangelist = new SvnChangeGroup(SvnChangeGroupKind.NoChangelist, "No changelist");
@@ -99,6 +108,17 @@ namespace SourceGit.Models
                         }
                     }
                 }
+                else if (!change.IsDirectory)
+                {
+                    foreach (var path in new[] { change.MovedTo, change.MovedFrom })
+                    {
+                        if (moved.TryGetValue(path, out var other) && !changelists[other.Changelist].Changes.Contains(change))
+                        {
+                            changelists[other.Changelist].Changes.Add(change);
+                            projected = true;
+                        }
+                    }
+                }
 
                 if (!projected)
                     noChangelist.Changes.Add(change);
@@ -137,8 +157,9 @@ namespace SourceGit.Models
         {
             foreach (var change in group.Changes)
             {
-                if (change is SvnChange { IsDirectory: false } file &&
-                    (IsInside(file.Path, directory.Path) || IsInside(file.Path, directory.MovedTo)))
+                // Only the own files of the changelist, not the ones shown next to them.
+                if (change is SvnChange { IsDirectory: false } file && file.Changelist == group.Name &&
+                    (IsInside(file.Path, directory.Path) || IsInside(file.Path, directory.MovedTo) || IsInside(file.Path, directory.MovedFrom)))
                     return true;
             }
 

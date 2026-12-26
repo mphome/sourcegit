@@ -360,24 +360,80 @@ namespace SourceGit.Svn.Tests
             Assert.Equal(new SvnFolderScan(0, false, false), SvnFolderScan.Run([Path.Combine(dir, "no-such")], default));
         }
 
+        /// <summary>A junction `relative` to a folder with one file outside of it. Windows only.</summary>
+        private string Junction(string relative)
+        {
+            var outside = Directory.CreateDirectory(Path.Combine(_folder, "outside"));
+            File.WriteAllText(Path.Combine(outside.FullName, "a.txt"), "x");
+
+            var link = Path.Combine(_folder, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(link));
+            using (var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe") { ArgumentList = { "/c", "mklink", "/J", link.Replace('/', '\\'), outside.FullName }, CreateNoWindow = true, RedirectStandardOutput = true }))
+                process.WaitForExit();
+
+            Assert.True(Directory.Exists(link));
+            return link;
+        }
+
+        [Fact]
+        public async Task SelectedJunctionIsRejected()
+        {
+            if (!OperatingSystem.IsWindows())
+                return;
+
+            var link = Junction("link");
+            _files["link"] = ("unversioned", null);
+            try
+            {
+                var repository = await Open();
+
+                await repository.AddAsync([.. Items("a.txt"), new SvnChange { Path = "link", Item = "unversioned", IsDirectory = true }], true, "new");
+
+                Assert.Equal(["add --depth empty --non-interactive -- a.txt", "changelist --non-interactive -- new a.txt"], Writes());
+                Assert.Equal("'link' is a link or junction: SVN cannot add it.", repository.CommandErrorText);
+
+                _writes.Clear();
+                await repository.AddAsync([new SvnChange { Path = "link", Item = "unversioned", IsDirectory = true }], true);
+                Assert.Empty(_writes);
+                Assert.Equal("'link' is a link or junction: SVN cannot add it.", repository.CommandErrorText);
+            }
+            finally
+            {
+                Directory.Delete(link);
+            }
+        }
+
+        [Theory]
+        [InlineData(false, true, "link")]
+        [InlineData(true, true, ".git|link")]
+        [InlineData(true, false, ".git")]
+        public async Task WarningsOfTheDialog(bool hasMetadata, bool hasLink, string about)
+        {
+            var repository = await Open();
+            var dialog = new SvnAddFolders(repository, Items("dir"), scan: _ => new SvnFolderScan(1, false, hasMetadata, hasLink));
+            await dialog.Scanning;
+
+            var lines = dialog.Warning.Split('\n');
+            var expected = about.Split('|');
+            Assert.Equal(expected.Length, lines.Length);
+            for (var i = 0; i < lines.Length; i++)
+                Assert.Contains(expected[i], lines[i]);
+
+            Assert.True(dialog.FoldersOnly);
+        }
+
         [Fact]
         public void ScanDoesNotEnterJunctions()
         {
             if (!OperatingSystem.IsWindows())
                 return;
 
-            var outside = Directory.CreateDirectory(Path.Combine(_folder, "outside"));
-            File.WriteAllText(Path.Combine(outside.FullName, "a.txt"), "x");
-            var dir = Directory.CreateDirectory(Path.Combine(_folder, "with-link"));
-            var link = Path.Combine(dir.FullName, "link");
-            using (var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe") { ArgumentList = { "/c", "mklink", "/J", link, outside.FullName }, CreateNoWindow = true, RedirectStandardOutput = true }))
-                process.WaitForExit();
-
-            Assert.True(Directory.Exists(link));
+            var link = Junction("with-link/link");
+            var dir = Path.GetDirectoryName(link);
             try
             {
-                Assert.Equal(0, SvnFolderScan.Run([dir.FullName], default).Files);
-                Assert.Equal(0, SvnFolderScan.Run([link], default).Files);
+                Assert.Equal(new SvnFolderScan(0, false, false, true), SvnFolderScan.Run([dir], default));
+                Assert.Equal(new SvnFolderScan(0, false, false), SvnFolderScan.Run([link], default));
             }
             finally
             {

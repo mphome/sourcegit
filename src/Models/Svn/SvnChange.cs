@@ -26,6 +26,9 @@ namespace SourceGit.Models
         /// <summary>Destination of a moved source, or empty.</summary>
         public string MovedTo { get; set; } = "";
 
+        /// <summary>Source of a moved destination, or empty.</summary>
+        public string MovedFrom { get; set; } = "";
+
         /// <summary>Exact SVN status shown to the user.</summary>
         public string StatusText { get; set; } = "";
 
