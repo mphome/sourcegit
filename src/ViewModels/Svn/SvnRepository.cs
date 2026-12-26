@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Avalonia.Collections;
 using Avalonia.Threading;
 
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -76,6 +77,23 @@ namespace SourceGit.ViewModels
             get => _commandErrorText;
             private set => SetProperty(ref _commandErrorText, value);
         }
+
+        /// <summary>The command of the failed load, shortened. Or null.</summary>
+        public string ErrorCommand
+        {
+            get => _errorCommand;
+            private set => SetProperty(ref _errorCommand, value);
+        }
+
+        /// <summary>The command of `CommandErrorText`, shortened. Or null.</summary>
+        public string FailedCommand
+        {
+            get => _failedCommand;
+            private set => SetProperty(ref _failedCommand, value);
+        }
+
+        /// <summary>The commands which changed the working copy, or tried to. The newest first.</summary>
+        public AvaloniaList<CommandLog> Logs { get; } = [];
 
         public bool IsLoading
         {
@@ -185,6 +203,15 @@ namespace SourceGit.ViewModels
         /// <summary>Runs `svn` in the root of the working copy.</summary>
         public Commands.SvnRunner Run { get; init; }
 
+        /// <summary>Runs the commands which change the working copy.</summary>
+        public Commands.SvnWriter Write { get; init; }
+
+        /// <summary>
+        ///     Opens an entry of the log, `Complete` closes it. All calls are made on the UI thread: `CommandLog`
+        ///     would block another one until the UI thread takes its line.
+        /// </summary>
+        public Func<string, (Models.ICommandLog Log, Action Complete)> OpenLog { get; init; }
+
         /// <summary>Hands a result of the background load to the UI thread.</summary>
         public Action<Action> Dispatch { get; init; } = action => Dispatcher.UIThread.Post(action);
 
@@ -208,6 +235,13 @@ namespace SourceGit.ViewModels
             FullPath = fullPath;
             _selectedCopyPath = fullPath;
             Run = (args, token) => Commands.SvnCommand.RunAsync(FullPath, args, token);
+            Write = args => Commands.SvnCommand.RunWriteAsync(FullPath, args);
+            OpenLog = name =>
+            {
+                var log = new CommandLog(name);
+                Logs.Insert(0, log);
+                return (log, log.Complete);
+            };
         }
 
         /// <summary>Reloads in background. A running reload is cancelled and its result is dropped.</summary>
@@ -249,6 +283,7 @@ namespace SourceGit.ViewModels
         public void DismissCommandError()
         {
             CommandErrorText = null;
+            FailedCommand = null;
         }
 
         /// <summary>The names of the shown changelists.</summary>
@@ -346,7 +381,7 @@ namespace SourceGit.ViewModels
                 if (files.Count == 0 && folders.Count == 0)
                     throw new Commands.SvnException("Nothing to add: the selected files are not unversioned anymore.");
 
-                var errors = new List<string>();
+                var errors = new List<Commands.SvnException>();
                 await RejectLinksAsync(files, folders, errors);
                 foreach (var batch in Commands.SvnAddCommand.GetFileArguments(files))
                     await AddBatchAsync(batch, files, errors);
@@ -358,7 +393,13 @@ namespace SourceGit.ViewModels
                     await MoveAddedAsync(changelist, files, folders, errors);
 
                 if (errors.Count > 0)
-                    throw new Commands.SvnException(Models.SvnAdd.JoinErrors(errors));
+                {
+                    // The command of the first error which has one.
+                    throw new Commands.SvnException(Models.SvnAdd.JoinErrors(errors.ConvertAll(x => x.Message)))
+                    {
+                        Arguments = errors.Find(x => x.Arguments != null)?.Arguments,
+                    };
+                }
             });
         }
 
@@ -369,13 +410,17 @@ namespace SourceGit.ViewModels
 
         private async Task LoadAsync(CancellationToken token)
         {
+            // Shown with a failure.
+            List<string> last = null;
+            Commands.SvnRunner run = (args, t) => Run(last = args, t);
+
             try
             {
-                var info = await Commands.SvnInfoCommand.GetResultAsync(Run, FullPath, token).ConfigureAwait(false);
+                var info = await Commands.SvnInfoCommand.GetResultAsync(run, FullPath, token).ConfigureAwait(false);
 
                 // The history does not wait for `svn status`, which is slow in a big working copy.
                 Post(token, () => ApplyInfo(info));
-                var status = await Commands.SvnStatusCommand.GetResultAsync(Run, FullPath, token).ConfigureAwait(false);
+                var status = await Commands.SvnStatusCommand.GetResultAsync(run, FullPath, token).ConfigureAwait(false);
                 var groups = Models.SvnChangeGroup.Build(status.Changes, status.Unchanged);
                 Post(token, () => Apply(status.Changes.Count, groups));
 
@@ -388,7 +433,8 @@ namespace SourceGit.ViewModels
             }
             catch (Exception e)
             {
-                Post(token, () => Fail(e.Message));
+                var command = last == null ? null : Models.SvnCommandText.Format(last, MaxShownPaths);
+                Post(token, () => Fail(e.Message, command));
             }
         }
 
@@ -403,13 +449,15 @@ namespace SourceGit.ViewModels
                 return;
 
             IsWriting = true;
-            CommandErrorText = null;
+            DismissCommandError();
             try
             {
                 await command();
             }
             catch (Exception e)
             {
+                var args = (e as Commands.SvnException)?.Arguments;
+                FailedCommand = args == null ? null : Models.SvnCommandText.Format(args, MaxShownPaths);
                 CommandErrorText = e.Message;
             }
 
@@ -434,7 +482,7 @@ namespace SourceGit.ViewModels
         }
 
         /// <summary>`svn add` of a junction succeeds and leaves it obstructed: links are taken out of the targets.</summary>
-        private async Task RejectLinksAsync(List<string> files, List<string> folders, List<string> errors)
+        private async Task RejectLinksAsync(List<string> files, List<string> folders, List<Commands.SvnException> errors)
         {
             var links = await Task.Run(() => files
                 .Concat(folders)
@@ -442,7 +490,7 @@ namespace SourceGit.ViewModels
                 .ToHashSet(StringComparer.Ordinal));
 
             foreach (var link in links)
-                errors.Add($"'{link}' is a link or junction: SVN cannot add it.");
+                errors.Add(new Commands.SvnException($"'{link}' is a link or junction: SVN cannot add it."));
 
             files.RemoveAll(links.Contains);
             folders.RemoveAll(links.Contains);
@@ -452,9 +500,9 @@ namespace SourceGit.ViewModels
         ///     A rejected file stops `svn add`, and the targets after it are not added: the ones which are still
         ///     unversioned are then added one by one.
         /// </summary>
-        private async Task AddBatchAsync(List<string> batch, List<string> files, List<string> errors)
+        private async Task AddBatchAsync(List<string> batch, List<string> files, List<Commands.SvnException> errors)
         {
-            var failure = new List<string>();
+            var failure = new List<Commands.SvnException>();
             if (await TryRunAsync(batch, failure))
                 return;
 
@@ -484,11 +532,11 @@ namespace SourceGit.ViewModels
             catch (Exception e)
             {
                 errors.AddRange(failure);
-                errors.Add(e.Message);
+                errors.Add(AsSvnException(e));
             }
         }
 
-        private async Task MoveAddedAsync(string changelist, List<string> files, List<string> folders, List<string> errors)
+        private async Task MoveAddedAsync(string changelist, List<string> files, List<string> folders, List<Commands.SvnException> errors)
         {
             try
             {
@@ -504,7 +552,7 @@ namespace SourceGit.ViewModels
             }
             catch (Exception e)
             {
-                errors.Add(e.Message);
+                errors.Add(AsSvnException(e));
             }
         }
 
@@ -516,21 +564,74 @@ namespace SourceGit.ViewModels
 
         private Task<Models.SvnStatus> ReadStatusAsync()
         {
-            return Task.Run(() => Commands.SvnStatusCommand.GetResultAsync(Run, FullPath, CancellationToken.None));
+            return Task.Run(async () =>
+            {
+                List<string> last = null;
+                try
+                {
+                    return await Commands.SvnStatusCommand.GetResultAsync((args, token) => Run(last = args, token), FullPath, CancellationToken.None);
+                }
+                catch (Commands.SvnException e)
+                {
+                    e.Arguments ??= last;
+                    throw;
+                }
+            });
         }
 
-        private async Task<bool> TryRunAsync(List<string> args, List<string> errors)
+        /// <summary>Runs a command which changes the working copy and writes it to the log.</summary>
+        private async Task RunWriteAsync(List<string> args)
+        {
+            var (log, complete) = OpenLog($"svn {args[0]}");
+            log.AppendLine($"$ {Models.SvnCommandText.Format(args)}\n");
+            try
+            {
+                var result = await Task.Run(() => Write(args));
+
+                var output = Commands.SvnCommand.MessageEncoding.GetString(result.Output).ReplaceLineEndings("\n").TrimEnd();
+                if (output.Length > 0)
+                    log.AppendLine(output);
+                if (result.Error.Length > 0)
+                    log.AppendLine(result.Error.ReplaceLineEndings("\n"));
+
+                if (result.Failure is { } failure)
+                {
+                    log.AppendLine($"exit code {result.ExitCode}");
+                    throw new Commands.SvnException(failure) { Arguments = args };
+                }
+            }
+            catch (Exception e) when (e is not Commands.SvnException { Arguments: not null })
+            {
+                // `svn` did not run at all.
+                log.AppendLine(e.Message);
+                if (e is Commands.SvnException svn)
+                    svn.Arguments = args;
+
+                throw;
+            }
+            finally
+            {
+                complete();
+            }
+        }
+
+        private async Task<bool> TryRunAsync(List<string> args, List<Commands.SvnException> errors)
         {
             try
             {
-                await Task.Run(() => Run(args, CancellationToken.None));
+                await RunWriteAsync(args);
                 return true;
             }
             catch (Exception e)
             {
-                errors.Add(e.Message);
+                errors.Add(AsSvnException(e));
                 return false;
             }
+        }
+
+        private static Commands.SvnException AsSvnException(Exception e)
+        {
+            return e as Commands.SvnException ?? new Commands.SvnException(e.Message, e);
         }
 
         /// <summary>A fresh status: all files of changelists and the paths of the ones of `name`.</summary>
@@ -551,7 +652,7 @@ namespace SourceGit.ViewModels
             {
                 try
                 {
-                    await Task.Run(() => Run(args, CancellationToken.None));
+                    await RunWriteAsync(args);
                 }
                 catch (Exception e)
                 {
@@ -718,6 +819,7 @@ namespace SourceGit.ViewModels
             var change = group?.Changes.Find(x => x.Path == oldPath);
 
             ErrorText = null;
+            ErrorCommand = null;
             IsLoading = false;
             HasNoChanges = count == 0;
             LocalChangesCount = count;
@@ -733,10 +835,11 @@ namespace SourceGit.ViewModels
             SelectedChange = change as Models.SvnChange;
         }
 
-        private void Fail(string error)
+        private void Fail(string error, string command)
         {
             // Keep the previously loaded lists.
             IsLoading = false;
+            ErrorCommand = command;
             ErrorText = error;
             HasNoChanges = false;
         }
@@ -804,6 +907,9 @@ namespace SourceGit.ViewModels
             return found;
         }
 
+        /// <summary>A longer list of paths of a command is cut in the error bars; the log has all.</summary>
+        private const int MaxShownPaths = 5;
+
         private CancellationTokenSource _cancellation = null;
         private int _selectedViewIndex = 1;
         private Models.SvnInfo _info = null;
@@ -826,6 +932,8 @@ namespace SourceGit.ViewModels
         private bool _isClosed = false;
         private bool _isWriting = false;
         private string _commandErrorText = null;
+        private string _errorCommand = null;
+        private string _failedCommand = null;
         private (Models.SvnChangeGroupKind Kind, string Name)? _nextGroup = null;
         private List<SvnWorkingCopyItem> _workingCopies = [];
     }

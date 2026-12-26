@@ -351,6 +351,9 @@ namespace SourceGit.Svn.Tests
             blame.SelectLine(2);
             await blame.GoToRevisionAsync();
             Assert.Equal(120, window.History.SelectedRevision.Revision);
+
+            // The blame of the new revision writes into the cache folder, which `Dispose` removes.
+            await Shown(window);
         }
 
         [Fact]
@@ -367,6 +370,7 @@ namespace SourceGit.Svn.Tests
             await blame.GoToRevisionAsync();
 
             Assert.Equal(3, window.History.SelectedRevision.Revision);
+            await Shown(window);
         }
 
         [Fact]
@@ -378,6 +382,8 @@ namespace SourceGit.Svn.Tests
 
             window.History.SelectedRevision = window.History.Revisions[1];
             Assert.Equal(0, window.History.Detail.ActiveTabIndex);
+
+            await Shown(window);
 
             window.IsChangeMode = true;
             Assert.False(window.IsBlameMode);

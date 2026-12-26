@@ -90,9 +90,16 @@
                     IsVisible="{Binding CommandErrorText, Converter={x:Static ObjectConverters.IsNotNull}}">
               <Grid ColumnDefinitions="*,Auto">
                 <ScrollViewer Grid.Column="0" MaxHeight="120">
-                  <SelectableTextBlock Text="{Binding CommandErrorText}"
-                                       TextWrapping="Wrap"
-                                       Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+                  <StackPanel Spacing="4">
+                    <SelectableTextBlock Text="{Binding CommandErrorText}"
+                                         TextWrapping="Wrap"
+                                         Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+                    <SelectableTextBlock Text="{Binding FailedCommand}"
+                                         IsVisible="{Binding FailedCommand, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                         FontFamily="{DynamicResource Fonts.Monospace}"
+                                         TextWrapping="Wrap"
+                                         Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+                  </StackPanel>
                 </ScrollViewer>
                 <Button Grid.Column="1" Classes="flat" Margin="8,0,0,0" VerticalAlignment="Center" Content="Close" Command="{Binding DismissCommandError}"/>
               </Grid>
@@ -102,10 +109,18 @@
             <Border Padding="8,4"
                     Background="{DynamicResource Brush.Conflict}"
                     IsVisible="{Binding ErrorText, Converter={x:Static ObjectConverters.IsNotNull}}">
-              <SelectableTextBlock Text="{Binding ErrorText}"
-                                   MaxHeight="120"
-                                   TextWrapping="Wrap"
-                                   Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+              <ScrollViewer MaxHeight="120">
+                <StackPanel Spacing="4">
+                  <SelectableTextBlock Text="{Binding ErrorText}"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+                  <SelectableTextBlock Text="{Binding ErrorCommand}"
+                                       IsVisible="{Binding ErrorCommand, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                       FontFamily="{DynamicResource Fonts.Monospace}"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+                </StackPanel>
+              </ScrollViewer>
             </Border>
           </StackPanel>
 

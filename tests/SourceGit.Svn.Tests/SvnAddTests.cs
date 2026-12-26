@@ -107,6 +107,8 @@ namespace SourceGit.Svn.Tests
             var repository = new SvnRepository(_folder.Replace('\\', '/'))
             {
                 Run = Run,
+                Write = async args => new SvnOutput(await Run(args, default), "", 0),
+                OpenLog = _ => (new NoLog(), () => { }),
                 Dispatch = action => action(),
                 CheckChangelistName = name => SvnChangelist.CheckName(name) ?? (name == "bad" ? "Cannot use this name." : null),
             };

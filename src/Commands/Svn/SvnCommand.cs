@@ -10,13 +10,29 @@ namespace SourceGit.Commands
 {
     public class SvnException : Exception
     {
+        /// <summary>The arguments of the failed run of `svn`, or null.</summary>
+        public IReadOnlyList<string> Arguments { get; set; } = null;
+
         public SvnException(string message, Exception inner = null) : base(message, inner)
         {
         }
     }
 
+    /// <summary>A finished run of `svn`. `Error` is what it wrote to stderr: warnings when `ExitCode` is 0.</summary>
+    public record SvnOutput(byte[] Output, string Error, int ExitCode)
+    {
+        /// <summary>The message of the failure, or null.</summary>
+        public string Failure => ExitCode == 0 ? null : Error.Length > 0 ? Error : $"`svn` exited with code {ExitCode}.";
+    }
+
     /// <summary>Runs `svn` with the given arguments and returns its output.</summary>
     public delegate Task<byte[]> SvnRunner(List<string> args, CancellationToken token);
+
+    /// <summary>
+    ///     Runs `svn` which changes the working copy: it is not cancelled, and a failure of `svn` is returned with
+    ///     its output, not thrown.
+    /// </summary>
+    public delegate Task<SvnOutput> SvnWriter(List<string> args);
 
     /// <summary>
     ///     Runs the `svn` command line client.
@@ -36,6 +52,25 @@ namespace SourceGit.Commands
         /// </summary>
         public static async Task<(byte[] Output, long Length)> RunAsync(string workingDirectory, IReadOnlyList<string> args, long maxBytes, CancellationToken token)
         {
+            var (result, length) = await ExecuteAsync(workingDirectory, args, maxBytes, token).ConfigureAwait(false);
+            if (result.Failure is { } failure)
+                throw new SvnException(failure) { Arguments = args };
+
+            return (length > maxBytes ? null : result.Output, length);
+        }
+
+        /// <summary>For the commands which change the working copy, see `SvnWriter`.</summary>
+        public static async Task<SvnOutput> RunWriteAsync(string workingDirectory, IReadOnlyList<string> args)
+        {
+            var (result, _) = await ExecuteAsync(workingDirectory, args, long.MaxValue, CancellationToken.None).ConfigureAwait(false);
+            return result;
+        }
+
+        /// <summary>Messages of `svn` are in the ANSI code page on Windows.</summary>
+        public static Encoding MessageEncoding => CodePagesEncodingProvider.Instance.GetEncoding(0) ?? Encoding.UTF8;
+
+        private static async Task<(SvnOutput Result, long Length)> ExecuteAsync(string workingDirectory, IReadOnlyList<string> args, long maxBytes, CancellationToken token)
+        {
             // Checked first: a missing folder makes the process fail to start, which looks like a broken `svn`.
             if (!Directory.Exists(workingDirectory))
                 throw new SvnException($"Folder not found: {workingDirectory}\nIt was deleted or renamed, or its drive is disconnected.");
@@ -52,8 +87,7 @@ namespace SourceGit.Commands
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                // Messages of `svn` are in the ANSI code page on Windows.
-                StandardErrorEncoding = CodePagesEncodingProvider.Instance.GetEncoding(0) ?? Encoding.UTF8,
+                StandardErrorEncoding = MessageEncoding,
             };
 
             foreach (var arg in args)
@@ -83,14 +117,9 @@ namespace SourceGit.Commands
                 await proc.WaitForExitAsync(token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
 
-                if (proc.ExitCode != 0)
-                {
-                    var error = (await readErr.ConfigureAwait(false)).Trim();
-                    throw new SvnException(error.Length > 0 ? error : $"`svn` exited with code {proc.ExitCode}.");
-                }
-
                 var length = await readOut.ConfigureAwait(false);
-                return (length > maxBytes ? null : stdout.ToArray(), length);
+                var error = (await readErr.ConfigureAwait(false)).Trim();
+                return (new SvnOutput(stdout.ToArray(), error, proc.ExitCode), length);
             }
             catch (OperationCanceledException)
             {
