@@ -1,0 +1,195 @@
+<v:ChromelessWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:m="using:SourceGit.Models"
+                    xmlns:vm="using:SourceGit.ViewModels"
+                    xmlns:v="using:SourceGit.Views"
+                    x:Class="SourceGit.Views.SvnFileHistory"
+                    x:DataType="vm:SvnFileHistory"
+                    x:Name="ThisControl"
+                    Icon="/App.ico"
+                    Title="{DynamicResource Text.FileHistory}"
+                    MinWidth="1280" MinHeight="720">
+  <v:ChromelessWindow.DataTemplates>
+    <!-- Content of `DiffContext`: found by the diff viewer through the tree. -->
+    <DataTemplate DataType="m:SvnDiffMessage">
+      <v:SvnDiffMessageView/>
+    </DataTemplate>
+
+    <DataTemplate DataType="m:SvnDiffLoading">
+      <v:SvnDiffLoadingView/>
+    </DataTemplate>
+  </v:ChromelessWindow.DataTemplates>
+
+  <Grid RowDefinitions="Auto,28,*">
+    <!-- TitleBar -->
+    <Grid Grid.Row="0" Height="28" IsVisible="{Binding !#ThisControl.UseSystemWindowFrame}">
+      <!-- Bottom border -->
+      <Border Background="{DynamicResource Brush.TitleBar}"
+              BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Brush.Border0}"
+              DoubleTapped="MaximizeOrRestoreWindow"
+              PointerPressed="BeginMoveWindow"/>
+
+      <Path Width="12" Height="12"
+            Margin="10,0,0,0"
+            HorizontalAlignment="Left"
+            Data="{StaticResource Icons.Histories}"
+            IsVisible="{OnPlatform True, macOS=False}"/>
+
+      <TextBlock Classes="bold"
+                 Text="{DynamicResource Text.FileHistory}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                 IsHitTestVisible="False"/>
+
+      <!-- Caption Buttons (Windows/Linux) -->
+      <v:CaptionButtons HorizontalAlignment="Right" IsVisible="{OnPlatform True, macOS=False}"/>
+    </Grid>
+
+    <!-- Info -->
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Background="{DynamicResource Brush.Window}">
+      <Path Grid.Column="0" Width="14" Height="14" Margin="8,0,6,0" Data="{StaticResource Icons.File}"/>
+      <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Title}" TextTrimming="PrefixCharacterEllipsis"/>
+      <Grid Grid.Column="2" Margin="8,0">
+        <v:LoadingIcon Width="14" Height="14" IsVisible="{Binding IsResolving}"/>
+        <v:LoadingIcon Width="14" Height="14" IsVisible="{Binding History.IsLoading, FallbackValue=False}"/>
+      </Grid>
+    </Grid>
+
+    <!-- The file has no history, or its address cannot be read. -->
+    <Panel Grid.Row="2">
+      <TextBlock Text="This file is not in the repository yet."
+                 FontSize="18" FontWeight="Bold"
+                 Foreground="{DynamicResource Brush.FG2}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                 IsVisible="{Binding HasNoHistory}"/>
+
+      <Border VerticalAlignment="Top"
+              Padding="8,4"
+              Background="{DynamicResource Brush.Conflict}"
+              IsVisible="{Binding ErrorText, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Grid ColumnDefinitions="*,Auto">
+          <ScrollViewer Grid.Column="0" MaxHeight="120">
+            <SelectableTextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+          </ScrollViewer>
+          <Button Grid.Column="1" Classes="flat" Margin="8,0,0,0" VerticalAlignment="Center" Content="Retry" Command="{Binding Retry}"/>
+        </Grid>
+      </Border>
+    </Panel>
+
+    <!-- Body -->
+    <Grid Grid.Row="2" IsVisible="{Binding History, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="300" MinWidth="300" MaxWidth="600"/>
+        <ColumnDefinition Width="4"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+
+      <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*,Auto" Margin="8,4,4,8">
+        <TextBlock Grid.Row="0"
+                   Margin="0,0,0,4"
+                   Foreground="{DynamicResource Brush.FG2}"
+                   Text="This file does not exist on the server anymore. Shown as of the working copy revision."
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding History.IsBranchMissing, FallbackValue=False}"/>
+
+        <Border Grid.Row="1"
+                Padding="8,4" Margin="0,0,0,4"
+                Background="{DynamicResource Brush.Conflict}"
+                IsVisible="{Binding History.ErrorText, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+          <StackPanel>
+            <ScrollViewer MaxHeight="120">
+              <SelectableTextBlock Text="{Binding History.ErrorText}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+            </ScrollViewer>
+            <Button Classes="flat" Margin="0,4,0,0" HorizontalAlignment="Right" Content="Retry" Command="{Binding History.Retry}"/>
+          </StackPanel>
+        </Border>
+
+        <ListBox Grid.Row="2"
+                 x:Name="RevisionList"
+                 Background="{DynamicResource Brush.Contents}"
+                 BorderThickness="1"
+                 BorderBrush="{DynamicResource Brush.Border2}"
+                 CornerRadius="4"
+                 Padding="4"
+                 ItemsSource="{Binding History.Revisions}"
+                 SelectedItem="{Binding History.SelectedRevision, Mode=TwoWay}"
+                 SelectionMode="Single"
+                 SelectionChanged="OnRevisionSelectionChanged"
+                 ContainerPrepared="OnRevisionPrepared"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Margin" Value="0"/>
+              <Setter Property="Padding" Value="0"/>
+              <Setter Property="Height" Value="50"/>
+            </Style>
+          </ListBox.Styles>
+
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <VirtualizingStackPanel Orientation="Vertical"/>
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="m:SvnRevision">
+              <Border BorderBrush="{DynamicResource Brush.Border2}" BorderThickness="0,0,0,1" Padding="4"
+                      Background="Transparent"
+                      ToolTip.Tip="{Binding Message}">
+                <Grid RowDefinitions="Auto,*" ColumnDefinitions="14,*,Auto,96">
+                  <TextBlock Grid.Row="0" Grid.Column="0"
+                             Text="●"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource Brush.Accent}"
+                             ToolTip.Tip="Revision of the working copy"
+                             IsVisible="{Binding IsWorkingRevision}"/>
+                  <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Author}" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Grid.Row="0" Grid.Column="2"
+                             Margin="8,0,0,0"
+                             FontFamily="{DynamicResource Fonts.Monospace}"
+                             Foreground="DarkOrange"
+                             Text="{Binding Revision, StringFormat=r{0}}"/>
+                  <v:DateTimePresenter Grid.Row="0" Grid.Column="3"
+                                       FontFeatures="+tnum"
+                                       Margin="8,0,0,0"
+                                       ShowDateOnly="True"
+                                       Timestamp="{Binding Timestamp}"
+                                       IsVisible="{Binding HasDate}"
+                                       Foreground="{DynamicResource Brush.FG2}"
+                                       HorizontalAlignment="Right"/>
+                  <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3"
+                             Text="{Binding Subject}"
+                             VerticalAlignment="Bottom"
+                             TextTrimming="CharacterEllipsis"/>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <v:LoadingIcon Grid.Row="3" Width="14" Height="14" Margin="0,4,0,0" IsVisible="{Binding History.IsLoadingNext, FallbackValue=False}"/>
+      </Grid>
+
+      <GridSplitter Grid.Column="1"
+                    MinWidth="1"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                    Background="Transparent"
+                    Focusable="False"/>
+
+      <Grid Grid.Column="2" RowDefinitions="Auto,*" Margin="4,4,8,8">
+        <TextBlock Grid.Row="0"
+                   Margin="4,0,0,4"
+                   Foreground="{DynamicResource Brush.FG2}"
+                   Text="{Binding History.Detail.SelectedChange.StatusText, FallbackValue=''}"/>
+
+        <ContentControl Grid.Row="1" Content="{Binding History.Detail.DiffContext, FallbackValue={x:Null}}">
+          <ContentControl.DataTemplates>
+            <DataTemplate DataType="vm:DiffContext">
+              <v:DiffView/>
+            </DataTemplate>
+          </ContentControl.DataTemplates>
+        </ContentControl>
+      </Grid>
+    </Grid>
+  </Grid>
+</v:ChromelessWindow>

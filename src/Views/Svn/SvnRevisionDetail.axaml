@@ -137,5 +137,13 @@
         </Grid>
       </Grid>
     </TabItem>
+
+    <TabItem>
+      <TabItem.Header>
+        <TextBlock Classes="tab_header" Text="{DynamicResource Text.CommitDetail.Files}"/>
+      </TabItem.Header>
+
+      <v:SvnRevisionFiles DataContext="{Binding Files}"/>
+    </TabItem>
   </TabControl>
 </UserControl>

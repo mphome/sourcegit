@@ -214,6 +214,13 @@ namespace SourceGit.ViewModels
             _tree?.Close();
         }
 
+        /// <summary>History of a file of this working copy. The window does not depend on this page.</summary>
+        public SvnFileHistory CreateFileHistory(Models.SvnChange change)
+        {
+            var workingCopy = FullPath;
+            return new SvnFileHistory(change.Path, GetCache(), Run, (option, previous) => new DiffContext(workingCopy, option, previous));
+        }
+
         public void OpenInFileManager()
         {
             Native.OS.OpenInFileManager(FullPath);
@@ -362,8 +369,7 @@ namespace SourceGit.ViewModels
             }
 
             _detailTab ??= InitialDetailTab ?? (Preferences.Instance.ShowChangesInCommitDetailByDefault ? 1 : 0);
-            var cache = Cache ?? new Commands.SvnCache(Path.Combine(Native.OS.BasicDirectories.CacheDir, "svn"));
-            var history = new SvnHistory(_info.RepositoryUUID, _info.RepositoryRoot, path, cache, Run)
+            var history = new SvnHistory(_info.RepositoryUUID, _info.RepositoryRoot, path, GetCache(), Run)
             {
                 CreateDiff = (option, previous) => new DiffContext(FullPath, option, previous),
                 DetailTabIndex = _detailTab.Value,
@@ -374,6 +380,11 @@ namespace SourceGit.ViewModels
             _historyKey = key;
             History = history;
             _ = history.RefreshAsync(pause);
+        }
+
+        private Commands.SvnCache GetCache()
+        {
+            return Cache ?? new Commands.SvnCache(Path.Combine(Native.OS.BasicDirectories.CacheDir, "svn"));
         }
 
         private static long ParseRevision(Models.SvnInfo info)

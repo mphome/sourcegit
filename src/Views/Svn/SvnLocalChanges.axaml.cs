@@ -37,6 +37,21 @@ namespace SourceGit.Views
                 };
                 menu.Items.Add(explore);
                 menu.Items.Add(CreateOpenMenuItem(fullPath));
+
+                if (selection.Changes[0] is Models.SvnChange { IsDirectory: false } file)
+                {
+                    var history = new MenuItem();
+                    history.Header = App.Text("FileHistory");
+                    history.Icon = this.CreateMenuIcon("Icons.Histories");
+                    history.IsEnabled = file.Item != "unversioned";
+                    history.Click += (_, ev) =>
+                    {
+                        this.ShowWindow(vm.CreateFileHistory(file));
+                        ev.Handled = true;
+                    };
+                    menu.Items.Add(history);
+                }
+
                 menu.Items.Add(new MenuItem() { Header = "-" });
             }
 

@@ -54,6 +54,15 @@ namespace SourceGit.ViewModels
         /// <summary>The tab which is shown now, or would be shown.</summary>
         public int CurrentDetailTab => _detail?.ActiveTabIndex ?? DetailTabIndex;
 
+        /// <summary>The newest revision is selected as soon as the list has no selection.</summary>
+        public bool SelectNewest { get; init; } = false;
+
+        /// <summary>
+        ///     Replaces the selected revision before its detail is created: a history of a file shows one change only.
+        ///     Gets the revision and the path `Path` had in it.
+        /// </summary>
+        public Func<Models.SvnRevision, string, Models.SvnRevision> Narrow { get; init; } = null;
+
         /// <summary>Creates the diff of a file of a revision. Without it no diff is shown.</summary>
         public SvnRevisionDetail.DiffFactory CreateDiff { get; init; } = null;
 
@@ -103,11 +112,13 @@ namespace SourceGit.ViewModels
             }
         }
 
-        public SvnHistory(string repositoryUUID, string repositoryRoot, string path, Commands.SvnCache cache, Commands.SvnRunner run)
+        /// <summary>`peg` is the newest revision of the history, or 0 for `HEAD`.</summary>
+        public SvnHistory(string repositoryUUID, string repositoryRoot, string path, Commands.SvnCache cache, Commands.SvnRunner run, long peg = 0)
         {
             _repository = new Models.SvnInfo { RepositoryUUID = repositoryUUID ?? "", RepositoryRoot = repositoryRoot };
             _repositoryRoot = repositoryRoot;
-            _cacheKey = string.IsNullOrEmpty(repositoryUUID) ? null : Commands.SvnCache.GetKey(repositoryUUID, path, "", "log");
+            _cacheKey = string.IsNullOrEmpty(repositoryUUID) ? null : Commands.SvnCache.GetKey(repositoryUUID, path, peg > 0 ? peg.ToString(CultureInfo.InvariantCulture) : "", "log");
+            _peg = peg > 0 ? peg.ToString(CultureInfo.InvariantCulture) : "HEAD";
             _cache = cache;
             _run = run;
             Path = path;
@@ -203,7 +214,7 @@ namespace SourceGit.ViewModels
                 byte[] fresh;
                 try
                 {
-                    fresh = await RunAsync(Commands.SvnLogCommand.GetFirstPageArguments(_repositoryRoot, Path), token);
+                    fresh = await RunAsync(Commands.SvnLogCommand.GetFirstPageArguments(_repositoryRoot, Path, _peg), token);
                 }
                 catch (Commands.SvnException e) when (_workingRevision > 0 && e.Message.Contains("E160013", StringComparison.Ordinal))
                 {
@@ -341,9 +352,15 @@ namespace SourceGit.ViewModels
                 _detail.Close();
             }
 
-            Detail = _selectedRevision == null
-                ? null
-                : new SvnRevisionDetail(_selectedRevision, _repository, Path, _cache, _run, CreateDiff, DiffPause, DetailTabIndex);
+            if (_selectedRevision == null)
+            {
+                Detail = null;
+                return;
+            }
+
+            var path = Models.SvnRevisionPath.Find(Path, Revisions, _selectedRevision.Revision);
+            var shown = Narrow?.Invoke(_selectedRevision, path) ?? _selectedRevision;
+            Detail = new SvnRevisionDetail(shown, _repository, Path, _cache, _run, CreateDiff, DiffPause, DetailTabIndex, path);
         }
 
         private async Task<byte[]> RunAsync(List<string> args, CancellationToken token)
@@ -410,6 +427,9 @@ namespace SourceGit.ViewModels
                 }
             }
 
+            if (_selectedRevision == null && SelectNewest && Revisions.Count > 0)
+                _selectedRevision = Revisions[0];
+
             OnPropertyChanged(nameof(SelectedRevision));
             UpdateDetail();
         }
@@ -424,6 +444,7 @@ namespace SourceGit.ViewModels
         private readonly Models.SvnInfo _repository;
         private readonly string _repositoryRoot;
         private readonly string _cacheKey;
+        private readonly string _peg;
         private readonly Commands.SvnCache _cache;
         private readonly Commands.SvnRunner _run;
 

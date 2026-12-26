@@ -20,6 +20,21 @@ namespace SourceGit.Views
 
             var menu = new ContextMenu();
 
+            if (selection is { Count: 1, HasFolder: false } &&
+                selection.Changes[0] is Models.SvnRevisionChange file && file.Kind != "dir")
+            {
+                var history = new MenuItem();
+                history.Header = App.Text("FileHistory");
+                history.Icon = this.CreateMenuIcon("Icons.Histories");
+                history.Click += (_, ev) =>
+                {
+                    this.ShowWindow(vm.CreateFileHistory(file));
+                    ev.Handled = true;
+                };
+                menu.Items.Add(history);
+                menu.Items.Add(new MenuItem() { Header = "-" });
+            }
+
             var copyPath = new MenuItem();
             copyPath.Header = App.Text("CopyPath");
             copyPath.Icon = this.CreateMenuIcon("Icons.Copy");

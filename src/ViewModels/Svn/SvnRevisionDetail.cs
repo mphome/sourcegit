@@ -10,11 +10,12 @@ namespace SourceGit.ViewModels
 {
     /// <summary>
     ///     The selected revision of a history: its files, the selected file and the diff of it.
-    ///     The diff is asked for only while the Changes tab is open.
+    ///     The diff is asked for only while the Changes tab is open, the files only once the Files tab is opened.
     /// </summary>
     public class SvnRevisionDetail : ObservableObject
     {
         public const int ChangesTab = 1;
+        public const int FilesTab = 2;
 
         /// <summary>`previous` is the diff shown until now, or null.</summary>
         public delegate DiffContext DiffFactory(Models.SvnDiffOption option, DiffContext previous);
@@ -58,7 +59,10 @@ namespace SourceGit.ViewModels
             {
                 // The tab control pushes -1 while it has no items.
                 if (value >= 0 && SetProperty(ref _activeTabIndex, value))
+                {
                     UpdateDiff();
+                    OpenFiles();
+                }
             }
         }
 
@@ -68,6 +72,14 @@ namespace SourceGit.ViewModels
             private set => SetProperty(ref _diffContext, value);
         }
 
+        /// <summary>The tree of all files. Null until the Files tab is opened.</summary>
+        public SvnRevisionFiles Files
+        {
+            get => _files;
+            private set => SetProperty(ref _files, value);
+        }
+
+        /// <summary>`revisionPath` is the path the shown one had in this revision, null when it is the same.</summary>
         public SvnRevisionDetail(
             Models.SvnRevision revision,
             Models.SvnInfo repository,
@@ -76,15 +88,20 @@ namespace SourceGit.ViewModels
             Commands.SvnRunner run,
             DiffFactory createDiff,
             TimeSpan diffPause,
-            int activeTabIndex)
+            int activeTabIndex,
+            string revisionPath = null)
         {
             _revision = revision;
             _commonFolder = revision.CommonFolder;
             _repository = repository;
             _historyPath = historyPath;
+            _revisionPath = revisionPath ?? historyPath;
             _cache = cache;
             _createDiff = createDiff;
             _activeTabIndex = activeTabIndex;
+
+            _runNow = run;
+            _pause = diffPause;
 
             // Only requests to the server wait: the cache is read before this is called.
             _run = async (args, token) =>
@@ -104,6 +121,7 @@ namespace SourceGit.ViewModels
             }
 
             UpdateDiff();
+            OpenFiles();
         }
 
         /// <summary>
@@ -136,11 +154,42 @@ namespace SourceGit.ViewModels
             return builder.ToString();
         }
 
-        /// <summary>Cancels a running request of the diff.</summary>
+        /// <summary>
+        ///     History of a changed file from this revision and older. A deleted file is not there anymore: it starts
+        ///     one revision before, under the name it had there.
+        /// </summary>
+        public SvnFileHistory CreateFileHistory(Models.SvnRevisionChange change)
+        {
+            var path = change.RepositoryPath;
+            var peg = _revision.Revision;
+            if (change.Action == "D")
+            {
+                peg--;
+                path = Models.SvnRevisionPath.Find(path, [_revision], peg);
+            }
+
+            return new SvnFileHistory(_repository, path, peg, _cache, _runNow, _createDiff) { DiffPause = _pause };
+        }
+
+        /// <summary>Cancels the running requests.</summary>
         public void Close()
         {
             _isClosed = true;
             _cancellation?.Cancel();
+            _files?.Close();
+        }
+
+        private void OpenFiles()
+        {
+            if (_isClosed || _files != null || _activeTabIndex != FilesTab)
+                return;
+
+            var files = new SvnRevisionFiles(_repository, _revisionPath, _revision.Revision, _cache, _runNow, _pause)
+            {
+                CreateDiff = _createDiff,
+            };
+            Files = files;
+            _ = files.LoadAsync();
         }
 
         private void UpdateDiff()
@@ -175,6 +224,9 @@ namespace SourceGit.ViewModels
         private readonly string _commonFolder;
         private readonly Models.SvnInfo _repository;
         private readonly string _historyPath;
+        private readonly string _revisionPath;
+        private readonly Commands.SvnRunner _runNow;
+        private readonly TimeSpan _pause;
         private readonly Commands.SvnCache _cache;
         private readonly Commands.SvnRunner _run;
         private readonly DiffFactory _createDiff;
@@ -188,5 +240,6 @@ namespace SourceGit.ViewModels
         private CancellationTokenSource _cancellation = null;
         private int _activeTabIndex = 0;
         private bool _isClosed = false;
+        private SvnRevisionFiles _files = null;
     }
 }

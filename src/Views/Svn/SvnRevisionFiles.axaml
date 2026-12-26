@@ -1,0 +1,132 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:m="using:SourceGit.Models"
+             xmlns:vm="using:SourceGit.ViewModels"
+             xmlns:v="using:SourceGit.Views"
+             xmlns:c="using:SourceGit.Converters"
+             x:Class="SourceGit.Views.SvnRevisionFiles"
+             x:DataType="vm:SvnRevisionFiles">
+  <Grid Margin="4,4,4,4">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="{Binding Source={x:Static vm:Preferences.Instance}, Path=Layout.CommitDetailFilesLeftWidth, Mode=TwoWay}" MinWidth="200"/>
+      <ColumnDefinition Width="4"/>
+      <ColumnDefinition Width="*" MinWidth="100"/>
+    </Grid.ColumnDefinitions>
+
+    <!-- Tree -->
+    <Grid Grid.Column="0" RowDefinitions="26,Auto,*">
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0"
+                   Margin="4,0,0,0"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource Brush.FG2}"
+                   Text="{Binding Title}"
+                   TextTrimming="PrefixCharacterEllipsis"
+                   ToolTip.Tip="{Binding Title}"/>
+        <v:LoadingIcon Grid.Column="1" Width="12" Height="12" Margin="4,0" IsVisible="{Binding IsLoading, FallbackValue=False}"/>
+      </Grid>
+
+      <Border Grid.Row="1"
+              Padding="8,4"
+              Background="{DynamicResource Brush.Conflict}"
+              IsVisible="{Binding ErrorText, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+        <Grid ColumnDefinitions="*,Auto">
+          <ScrollViewer Grid.Column="0" MaxHeight="80">
+            <SelectableTextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+          </ScrollViewer>
+          <Button Grid.Column="1" Classes="flat" Margin="8,0,0,0" VerticalAlignment="Center" Content="Retry" Command="{Binding Retry}"/>
+        </Grid>
+      </Border>
+
+      <Border Grid.Row="2"
+              BorderBrush="{DynamicResource Brush.Border2}"
+              BorderThickness="1"
+              Background="{DynamicResource Brush.Contents}"
+              ClipToBounds="True">
+        <ListBox x:Name="FileList"
+                 Background="Transparent"
+                 ItemsSource="{Binding Rows}"
+                 SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                 SelectionMode="Single"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Height" Value="24"/>
+              <Setter Property="Margin" Value="0"/>
+              <Setter Property="Padding" Value="4,0"/>
+            </Style>
+          </ListBox.Styles>
+
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <VirtualizingStackPanel Orientation="Vertical"/>
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="vm:SvnRevisionFile">
+              <Grid Height="24"
+                    ColumnDefinitions="16,Auto,*,Auto"
+                    Margin="{Binding Depth, Converter={x:Static c:IntConverters.ToTreeMargin}}"
+                    Background="Transparent"
+                    DoubleTapped="OnFileDoubleTapped"
+                    ContextRequested="OnFileContextRequested"
+                    ToolTip.Tip="{Binding Details}">
+                <ToggleButton Grid.Column="0"
+                              Classes="tree_expander"
+                              Focusable="False"
+                              HorizontalAlignment="Center"
+                              Click="OnExpanderClick"
+                              IsChecked="{Binding IsExpanded, Mode=OneWay}"
+                              IsVisible="{Binding CanExpand}"/>
+                <Panel Grid.Column="1" Width="14" Height="14">
+                  <Path Width="12" Height="12" Data="{StaticResource Icons.File}" IsVisible="{Binding !IsFolder}"/>
+                  <Panel IsVisible="{Binding IsFolder}">
+                    <Path Width="12" Height="12" Data="{StaticResource Icons.Folder}" Fill="Goldenrod" IsVisible="{Binding !IsExpanded}"/>
+                    <Path Width="12" Height="12" Data="{StaticResource Icons.Folder.Open}" Fill="Goldenrod" IsVisible="{Binding IsExpanded}"/>
+                  </Panel>
+                </Panel>
+                <TextBlock Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                <Panel Grid.Column="3" Margin="4,0,0,0">
+                  <v:LoadingIcon Width="12" Height="12" IsVisible="{Binding IsLoading}"/>
+                  <Border Background="Transparent" ToolTip.Tip="{Binding ErrorText}" IsVisible="{Binding HasError}">
+                    <Path Width="12" Height="12" Data="{StaticResource Icons.Error}" Fill="Red"/>
+                  </Border>
+                </Panel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+    </Grid>
+
+    <GridSplitter Grid.Column="1"
+                  MinWidth="1"
+                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  Background="Transparent"
+                  Focusable="False"/>
+
+    <!-- Content -->
+    <Border Grid.Column="2" BorderThickness="1" BorderBrush="{DynamicResource Brush.Border2}" ClipToBounds="True">
+      <Grid RowDefinitions="Auto,*">
+        <Border Grid.Row="0"
+                Height="26"
+                BorderBrush="{DynamicResource Brush.Border2}" BorderThickness="0,0,0,1"
+                IsVisible="{Binding FilePath, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+          <Grid ColumnDefinitions="Auto,*">
+            <Path Grid.Column="0" Width="12" Height="12" Data="{StaticResource Icons.File}" Margin="8,0,0,0"/>
+            <TextBlock Grid.Column="1"
+                       Margin="4,0,0,0"
+                       VerticalAlignment="Center"
+                       Text="{Binding FilePath}"
+                       FontSize="11"
+                       TextTrimming="CharacterEllipsis"/>
+          </Grid>
+        </Border>
+
+        <v:RevisionFileContentViewer Grid.Row="1" Content="{Binding Content, FallbackValue={x:Static m:Null.Instance}}"/>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>
