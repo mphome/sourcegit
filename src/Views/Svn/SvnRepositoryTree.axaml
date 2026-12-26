@@ -5,14 +5,41 @@
              xmlns:c="using:SourceGit.Converters"
              x:Class="SourceGit.Views.SvnRepositoryTree"
              x:DataType="vm:SvnRepositoryTree">
-  <Grid RowDefinitions="28,Auto,*">
+  <Grid RowDefinitions="28,Auto,Auto,*">
     <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
       <Path Grid.Column="0" Margin="8,0,0,0" Width="11" Height="11" Data="{StaticResource Icons.Remotes}" Fill="{DynamicResource Brush.FG2}"/>
       <TextBlock Grid.Column="1" Classes="group_header_label" Margin="6,0,0,0" VerticalAlignment="Center" Text="REPOSITORY"/>
       <v:LoadingIcon Grid.Column="2" Width="12" Height="12" Margin="0,0,8,0" IsVisible="{Binding IsLoading, FallbackValue=False}"/>
     </Grid>
 
-    <Border Grid.Row="1"
+    <TextBox Grid.Row="1"
+             x:Name="FilterBox"
+             Height="24"
+             MinHeight="24"
+             Margin="8,0,8,4"
+             BorderThickness="1" BorderBrush="{DynamicResource Brush.Border2}"
+             Background="{DynamicResource Brush.Contents}"
+             CornerRadius="4"
+             VerticalContentAlignment="Center"
+             Watermark="Filter folders"
+             ToolTip.Tip="Searches the folders loaded so far"
+             Text="{Binding Filter, Mode=TwoWay, FallbackValue=''}"
+             KeyDown="OnFilterKeyDown">
+      <TextBox.InnerLeftContent>
+        <Path Width="12" Height="12" Margin="4,0,0,0" Fill="{DynamicResource Brush.FG2}" Data="{StaticResource Icons.Search}"/>
+      </TextBox.InnerLeftContent>
+
+      <TextBox.InnerRightContent>
+        <Button Classes="icon_button"
+                Focusable="False"
+                IsVisible="{Binding Filter, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}"
+                Click="OnClearFilter">
+          <Path Width="12" Height="12" Fill="{DynamicResource Brush.FG2}" Data="{StaticResource Icons.Clear}"/>
+        </Button>
+      </TextBox.InnerRightContent>
+    </TextBox>
+
+    <Border Grid.Row="2"
             Padding="8,4"
             Background="{DynamicResource Brush.Conflict}"
             IsVisible="{Binding ErrorText, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
@@ -24,7 +51,15 @@
       </Grid>
     </Border>
 
-    <ListBox Grid.Row="2"
+    <TextBlock Grid.Row="3"
+               Margin="8,4"
+               VerticalAlignment="Top"
+               Foreground="{DynamicResource Brush.FG2}"
+               Text="No loaded folders match"
+               TextWrapping="Wrap"
+               IsVisible="{Binding IsNothingFound, FallbackValue=False}"/>
+
+    <ListBox Grid.Row="3"
              x:Name="FolderList"
              Classes="repo_left_content_list"
              Margin="6,0,4,0"

@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -45,6 +46,33 @@ namespace SourceGit.ViewModels
         {
             get => _errorText;
             private set => SetProperty(ref _errorText, value);
+        }
+
+        /// <summary>Blame of the selected revision is shown in place of its change.</summary>
+        public bool IsBlameMode
+        {
+            get => _isBlameMode;
+            set
+            {
+                if (!SetProperty(ref _isBlameMode, value))
+                    return;
+
+                OnPropertyChanged(nameof(IsChangeMode));
+                ApplyMode();
+            }
+        }
+
+        public bool IsChangeMode
+        {
+            get => !_isBlameMode;
+            set => IsBlameMode = !value;
+        }
+
+        /// <summary>Null until the blame mode is opened.</summary>
+        public SvnBlame Blame
+        {
+            get => _blame;
+            private set => SetProperty(ref _blame, value);
         }
 
         public TimeSpan DiffPause { get; init; } = TimeSpan.FromMilliseconds(200);
@@ -177,8 +205,14 @@ namespace SourceGit.ViewModels
                 Apply(_address);
             }
 
-            if (_history != null)
-                await _history.RefreshAsync();
+            if (_history == null)
+                return;
+
+            await _history.RefreshAsync();
+
+            // F5 also repeats a failed blame.
+            if (_blame != null)
+                await _blame.RetryAsync();
         }
 
         public void Retry()
@@ -191,6 +225,7 @@ namespace SourceGit.ViewModels
         {
             _isClosed = true;
             _cancellation?.Cancel();
+            _blame?.Close();
             _history?.Close();
         }
 
@@ -203,12 +238,46 @@ namespace SourceGit.ViewModels
             if (key != _key)
             {
                 _key = key;
+                _blame?.Close();
+                Blame = null;
                 _history?.Close();
                 History = address == null ? null : CreateHistory(address);
+
+                if (_history != null)
+                {
+                    _repository = new Models.SvnInfo { RepositoryRoot = address.RepositoryRoot, RepositoryUUID = address.RepositoryUUID };
+                    _history.PropertyChanged += OnHistoryChanged;
+                    ApplyMode();
+                }
             }
 
             if (_history != null)
                 _history.WorkingRevision = address.Revision;
+        }
+
+        private void ApplyMode()
+        {
+            if (_history == null)
+                return;
+
+            // The diff is asked for only while its tab is open: blame mode has none.
+            var tab = _isBlameMode ? 0 : SvnRevisionDetail.ChangesTab;
+            _history.DetailTabIndex = tab;
+            if (_history.Detail != null)
+                _history.Detail.ActiveTabIndex = tab;
+
+            if (_isBlameMode)
+            {
+                Blame ??= new SvnBlame(_history, _repository, _cache, _run, DiffPause);
+                _ = _blame.ShowAsync(_history.SelectedRevision);
+            }
+        }
+
+        private void OnHistoryChanged(object sender, PropertyChangedEventArgs e)
+        {
+            // Raised after the list is filled: the start of the blame is counted in it.
+            if (_isBlameMode && sender == _history && e.PropertyName == nameof(SvnHistory.Detail) && _blame != null)
+                _ = _blame.ShowAsync(_history.SelectedRevision);
         }
 
         private SvnHistory CreateHistory(Models.SvnFileAddress address)
@@ -238,5 +307,8 @@ namespace SourceGit.ViewModels
         private bool _hasNoHistory = false;
         private bool _isResolving = false;
         private bool _isClosed = false;
+        private bool _isBlameMode = false;
+        private SvnBlame _blame = null;
+        private Models.SvnInfo _repository = null;
     }
 }

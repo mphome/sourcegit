@@ -82,6 +82,18 @@ namespace SourceGit.Views
                     ev.Handled = true;
                 };
                 menu.Items.Add(history);
+
+                var blame = new MenuItem();
+                blame.Header = App.Text("Blame");
+                blame.Icon = this.CreateMenuIcon("Icons.Blame");
+                blame.Click += (_, ev) =>
+                {
+                    var window = vm.CreateFileHistory(file);
+                    window.IsBlameMode = true;
+                    this.ShowWindow(window);
+                    ev.Handled = true;
+                };
+                menu.Items.Add(blame);
                 menu.Items.Add(new MenuItem() { Header = "-" });
             }
 

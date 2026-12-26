@@ -35,9 +35,34 @@ namespace SourceGit.Views
 
         private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            // Ctrl+Click unselects the row, but one row of the sidebar is always selected.
-            if (sender is ListBox { SelectedItem: null } list && DataContext is ViewModels.SvnRepositoryTree { SelectedRow: not null } tree)
+            // Ctrl+Click unselects the row, but one row of the sidebar is always selected. A row which is filtered
+            // out or inside a collapsed folder cannot be selected in the list.
+            if (sender is ListBox { SelectedItem: null } list && DataContext is ViewModels.SvnRepositoryTree { SelectedRow: { } row } tree &&
+                tree.Rows.Contains(row))
                 Dispatcher.UIThread.Post(() => list.SelectedItem = tree.SelectedRow);
+        }
+
+        private void OnFilterKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None)
+                return;
+
+            e.Handled = true;
+            if (DataContext is ViewModels.SvnRepositoryTree tree)
+                tree.Filter = "";
+
+            // The list box itself takes no focus, its rows do. They are created by the layout.
+            FolderList.UpdateLayout();
+            var row = (DataContext as ViewModels.SvnRepositoryTree)?.SelectedRow;
+            var target = (row == null ? null : FolderList.ContainerFromItem(row)) ?? FolderList.ContainerFromIndex(0);
+            target?.Focus(NavigationMethod.Directional);
+        }
+
+        private void OnClearFilter(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (DataContext is ViewModels.SvnRepositoryTree tree)
+                tree.Filter = "";
         }
 
         private async void OnExpanderClick(object sender, RoutedEventArgs e)

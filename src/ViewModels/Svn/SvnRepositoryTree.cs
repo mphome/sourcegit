@@ -19,6 +19,25 @@ namespace SourceGit.ViewModels
     {
         public ObservableCollection<SvnRepositoryFolder> Rows { get; } = [];
 
+        /// <summary>A part of a folder name. Only the loaded folders are searched.</summary>
+        public string Filter
+        {
+            get => _filter;
+            set
+            {
+                if (SetProperty(ref _filter, value ?? ""))
+                    Update();
+            }
+        }
+
+        public bool IsFiltering => _filter.Trim().Length > 0;
+
+        public bool IsNothingFound
+        {
+            get => _isNothingFound;
+            private set => SetProperty(ref _isNothingFound, value);
+        }
+
         /// <summary>The selected folder, or null when the selection is outside of the tree.</summary>
         public SvnRepositoryFolder SelectedRow
         {
@@ -105,6 +124,7 @@ namespace SourceGit.ViewModels
             return folder.IsExpanded ? CollapseAsync(folder) : ExpandAsync(folder);
         }
 
+        /// <summary>Expanding under a filter loads the folder, the filter applies to what comes.</summary>
         public async Task ExpandAsync(SvnRepositoryFolder folder)
         {
             if (folder.IsExpanded || !folder.CanExpand)
@@ -128,7 +148,8 @@ namespace SourceGit.ViewModels
             folder.IsExpanded = false;
 
             // A hidden row cannot stay selected: its folder takes the selection, as in a file manager.
-            var selectFolder = _selected != null && _selected != folder && Walk(folder).Contains(_selected);
+            // The filter shows the found folders under a collapsed one too.
+            var selectFolder = !IsFiltering && _selected != null && _selected != folder && Walk(folder).Contains(_selected);
             Update(selectFolder ? folder : null);
             return Task.CompletedTask;
         }
@@ -174,7 +195,8 @@ namespace SourceGit.ViewModels
             var reloads = new List<Task>();
             foreach (var child in folder.Children)
             {
-                if (child.IsExpanded)
+                // A collapsed folder is listed too when it holds the selected one or a found one: they must stay.
+                if (child.IsExpanded || Walk(child).Skip(1).Any(x => x == _selected || (IsFiltering && IsFound(x))))
                 {
                     reloads.Add(ReloadAsync(child, token));
                 }
@@ -268,11 +290,36 @@ namespace SourceGit.ViewModels
             }
         }
 
-        /// <summary>Makes `Rows` show the expanded folders. `select` is a folder to be selected afterwards.</summary>
+        private bool IsFound(SvnRepositoryFolder folder)
+        {
+            return folder.Name.Contains(_filter.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>The found folders and their parents, whether these are expanded or not.</summary>
+        private void CollectFound(SvnRepositoryFolder folder, List<SvnRepositoryFolder> rows)
+        {
+            if (folder.Children == null)
+                return;
+
+            foreach (var child in folder.Children)
+            {
+                var at = rows.Count;
+                CollectFound(child, rows);
+                if (rows.Count > at || IsFound(child))
+                    rows.Insert(at, child);
+            }
+        }
+
+        /// <summary>Makes `Rows` show the expanded folders, or the found ones. `select` is a folder to be selected afterwards.</summary>
         private void Update(SvnRepositoryFolder select = null)
         {
             var rows = new List<SvnRepositoryFolder>();
-            CollectRows(_root, rows);
+            if (IsFiltering)
+                CollectFound(_root, rows);
+            else
+                CollectRows(_root, rows);
+
+            var comesBack = _selected != null && !Rows.Contains(_selected) && rows.Contains(_selected);
 
             // Changed in place: the list keeps its scroll position.
             _isSyncing = true;
@@ -309,7 +356,7 @@ namespace SourceGit.ViewModels
             {
                 SelectedRow = select;
             }
-            else if (_selected != null && !shown.Contains(_selected))
+            else if (_selected != null && !Walk(_root).Contains(_selected))
             {
                 _selected = null;
                 OnPropertyChanged(nameof(SelectedRow));
@@ -317,9 +364,20 @@ namespace SourceGit.ViewModels
             }
             else
             {
+                // A binding does not set the same object twice: a row which was hidden needs null first.
+                if (comesBack)
+                {
+                    var selected = _selected;
+                    _selected = null;
+                    OnPropertyChanged(nameof(SelectedRow));
+                    _selected = selected;
+                }
+
                 // The list may have lost it while its rows changed.
                 OnPropertyChanged(nameof(SelectedRow));
             }
+
+            IsNothingFound = IsFiltering && Rows.Count == 0 && !_root.IsLoading;
         }
 
         private void SetCopies(SvnRepositoryFolder folder)
@@ -337,6 +395,8 @@ namespace SourceGit.ViewModels
         private IReadOnlyList<SvnWorkingCopyItem> _copies = [];
         private SvnRepositoryFolder _selected = null;
         private bool _isSyncing = false;
+        private bool _isNothingFound = false;
+        private string _filter = "";
         private bool _isLoading = false;
         private string _errorText = null;
     }

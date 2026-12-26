@@ -20,10 +20,10 @@ namespace SourceGit.Commands
         }
 
         /// <summary>The page after `lastRevision`. `firstRevision` is the newest one of the shown list.</summary>
-        public static List<string> GetNextPageArguments(string repositoryRoot, string path, long firstRevision, long lastRevision)
+        public static List<string> GetNextPageArguments(string repositoryRoot, string path, long firstRevision, long lastRevision, int limit = PageSize)
         {
             var url = Models.SvnUrl.Build(repositoryRoot, path, Invariant(firstRevision));
-            return ["log", "--xml", "-v", "--non-interactive", "-l", Invariant(PageSize), "-r", $"{Invariant(lastRevision - 1)}:1", "--", url];
+            return ["log", "--xml", "-v", "--non-interactive", "-l", Invariant(limit), "-r", $"{Invariant(lastRevision - 1)}:1", "--", url];
         }
 
         public static List<Models.SvnRevision> Parse(byte[] xml)

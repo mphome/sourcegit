@@ -18,6 +18,12 @@ namespace SourceGit.ViewModels
     /// </summary>
     public class SvnHistory : ObservableObject
     {
+        /// <summary>Size of one request of `Search older`.</summary>
+        public const int SearchPageSize = 500;
+
+        /// <summary>How many revisions one `Search older` reads.</summary>
+        public const int SearchLimit = 5000;
+
         public string Path { get; }
         public string Title => $"^/{Path}";
 
@@ -28,7 +34,59 @@ namespace SourceGit.ViewModels
             set => SetProperty(ref _isOtherPath, value);
         }
 
+        /// <summary>The whole loaded history.</summary>
         public ObservableCollection<Models.SvnRevision> Revisions { get; } = [];
+
+        /// <summary>The revisions which match `Filter`. Without a filter the same as `Revisions`.</summary>
+        public ObservableCollection<Models.SvnRevision> VisibleRevisions
+        {
+            get => _visible;
+            private set => SetProperty(ref _visible, value);
+        }
+
+        /// <summary>Text searched in the loaded revisions, see `Matches`.</summary>
+        public string Filter
+        {
+            get => _filter;
+            set
+            {
+                if (!SetProperty(ref _filter, value ?? ""))
+                    return;
+
+                OnPropertyChanged(nameof(IsFiltering));
+                if (!IsFiltering)
+                    StopSearch();
+
+                // Another collection, not changes of the shown one: thousands of rows may come back at once.
+                _isSyncing = true;
+                VisibleRevisions = new ObservableCollection<Models.SvnRevision>(FilterRevisions());
+                _isSyncing = false;
+
+                OnPropertyChanged(nameof(SearchSummary));
+                SelectAgain();
+            }
+        }
+
+        public bool IsFiltering => _filter.Trim().Length > 0;
+
+        public string SearchSummary
+        {
+            get
+            {
+                var text = $"{VisibleRevisions.Count} found in {Revisions.Count} revisions";
+                if (Revisions.Count > 0 && Revisions[^1].HasDate)
+                    text += $", back to {Revisions[^1].Date.LocalDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+
+                return text;
+            }
+        }
+
+        /// <summary>`Search older` is running.</summary>
+        public bool IsSearching
+        {
+            get => _isSearching;
+            private set => SetProperty(ref _isSearching, value);
+        }
 
         public Models.SvnRevision SelectedRevision
         {
@@ -107,8 +165,8 @@ namespace SourceGit.ViewModels
             get => _workingRevision;
             set
             {
-                _workingRevision = value;
-                UpdateMark();
+                if (SetProperty(ref _workingRevision, value))
+                    UpdateMark();
             }
         }
 
@@ -143,10 +201,29 @@ namespace SourceGit.ViewModels
             return null;
         }
 
-        /// <summary>Whether nothing is older than a page of `pageCount` entries which ends with `lastRevision`.</summary>
-        public static bool IsEnd(int pageCount, long lastRevision)
+        /// <summary>
+        ///     Whether nothing is older than a page of `pageCount` entries which ends with `lastRevision`, when
+        ///     `pageSize` entries were asked for.
+        /// </summary>
+        public static bool IsEnd(int pageCount, long lastRevision, int pageSize = Commands.SvnLogCommand.PageSize)
         {
-            return pageCount < Commands.SvnLogCommand.PageSize || lastRevision <= 1;
+            return pageCount < pageSize || lastRevision <= 1;
+        }
+
+        /// <summary>
+        ///     Whether the message or the author contains `query`, or `query` is the number of the revision, also as
+        ///     `r1234`. An empty query matches everything.
+        /// </summary>
+        public static bool Matches(Models.SvnRevision revision, string query)
+        {
+            var text = query.Trim();
+            if (text.Length == 0 ||
+                revision.Message.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+                revision.Author.Contains(text, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            var digits = text[0] is 'r' or 'R' ? text.AsSpan(1) : text.AsSpan();
+            return long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number == revision.Revision;
         }
 
         /// <summary>
@@ -184,7 +261,13 @@ namespace SourceGit.ViewModels
         ///     Loads the first page. A running load is cancelled and its result is dropped.
         ///     The server is asked after `pause`, the cache is shown without it.
         /// </summary>
-        public async Task RefreshAsync(TimeSpan pause = default)
+        public Task RefreshAsync(TimeSpan pause = default)
+        {
+            StopSearch();
+            return _firstPage = LoadFirstPageAsync(pause);
+        }
+
+        private async Task LoadFirstPageAsync(TimeSpan pause)
         {
             _cancellation?.Cancel();
             _cancellation = new CancellationTokenSource();
@@ -198,6 +281,7 @@ namespace SourceGit.ViewModels
             }
 
             _isNextFailed = false;
+            _isSearchFailed = false;
             ErrorText = null;
             IsLoading = true;
 
@@ -260,69 +344,126 @@ namespace SourceGit.ViewModels
             }
         }
 
-        /// <summary>Called when the list is scrolled to its end. Does nothing after an error, see `RetryAsync`.</summary>
-        public async Task LoadNextPageAsync()
+        /// <summary>
+        ///     Called when the list is scrolled to its end. Does nothing after an error, see `RetryAsync`, and while a
+        ///     filter is set: a short filtered list would ask for pages by itself.
+        /// </summary>
+        public Task LoadNextPageAsync()
         {
-            if (IsLoading)
+            return IsFiltering ? Task.CompletedTask : StartNextPageAsync();
+        }
+
+        /// <summary>
+        ///     Loads pages until at least `count` revisions are in the list, or the history ends or fails. Running
+        ///     loads are waited for, an earlier failure is tried again.
+        /// </summary>
+        public async Task EnsureLoadedAsync(int count, CancellationToken token)
+        {
+            if (ErrorText != null && !IsLoading && _cancellation != null && Revisions.Count < count && !IsEndReached)
+                await Task.WhenAny(RetryAsync(), Task.Delay(Timeout.Infinite, token));
+
+            while (!token.IsCancellationRequested && _cancellation != null && Revisions.Count < count && !IsEndReached)
             {
-                _isNextWanted = true;
-                return;
+                if (IsLoading || IsLoadingNext)
+                {
+                    await Task.WhenAny(IsLoading ? _firstPage : _nextPage, Task.Delay(Timeout.Infinite, token));
+                    continue;
+                }
+
+                var before = Revisions.Count;
+                await Task.WhenAny(StartNextPageAsync(), Task.Delay(Timeout.Infinite, token));
+                if (Revisions.Count == before && !IsLoading && !IsLoadingNext)
+                    break;
             }
+        }
 
-            if (_cancellation == null || IsLoadingNext || IsEndReached || ErrorText != null || Revisions.Count == 0)
+        /// <summary>
+        ///     Loads older revisions in big pages, up to `SearchLimit` of them or to the start of the history.
+        ///     The next call continues.
+        /// </summary>
+        public async Task SearchOlderAsync()
+        {
+            if (_cancellation == null || IsSearching)
                 return;
 
-            var token = _cancellation.Token;
-            var shown = _history;
-            var args = Commands.SvnLogCommand.GetNextPageArguments(_repositoryRoot, Path, Revisions[0].Revision, Revisions[^1].Revision);
-            IsLoadingNext = true;
+            var search = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
+            var token = search.Token;
+            _search = search;
+            _isSearchFailed = false;
+            IsSearching = true;
+
+            // An old error does not stop a new attempt.
+            if (!IsLoading)
+            {
+                _isNextFailed = false;
+                ErrorText = null;
+            }
 
             try
             {
-                var page = await RunAsync(args, token);
-                var (history, revisions, pageCount) = await Task.Run(() =>
-                {
-                    var count = Commands.SvnLogCommand.Parse(page).Count;
-                    var appended = Commands.SvnCache.AppendHistory(shown, page);
-                    var list = Commands.SvnLogCommand.Parse(appended);
-                    Save(appended, list.Count, token);
-                    return (appended, list, count);
-                }, token);
-                token.ThrowIfCancellationRequested();
+                while ((IsLoading || IsLoadingNext) && !token.IsCancellationRequested)
+                    await Task.WhenAny(IsLoading ? _firstPage : _nextPage, Task.Delay(Timeout.Infinite, token));
 
-                Show(history, revisions);
-                IsEndReached = IsEnd(pageCount, revisions[^1].Revision);
-                IsLoadingNext = false;
+                var loaded = 0;
+                while (!token.IsCancellationRequested && ErrorText == null && !IsEndReached && Revisions.Count > 0 && loaded < SearchLimit)
+                    loaded += await LoadOlderAsync(SearchPageSize, token);
             }
             catch (Exception e)
             {
-                if (token.IsCancellationRequested)
-                    return;
-
-                IsLoadingNext = false;
-
-                // The page starts before the history does.
-                if (e is Commands.SvnException && e.Message.Contains("E195012", StringComparison.Ordinal))
+                if (!token.IsCancellationRequested)
                 {
-                    IsEndReached = true;
-                }
-                else
-                {
-                    _isNextFailed = true;
+                    IsLoadingNext = false;
+                    _isSearchFailed = true;
                     ErrorText = e.Message;
                 }
             }
+            finally
+            {
+                // `StopSearch` has already done this, and another search may be running.
+                if (_search == search)
+                {
+                    _search = null;
+                    IsSearching = false;
+                }
+
+                search.Dispose();
+            }
+        }
+
+        public void SearchOlder()
+        {
+            _ = SearchOlderAsync();
+        }
+
+        /// <summary>Cancels the running request of the search. The loaded pages stay.</summary>
+        public void StopSearch()
+        {
+            if (_search == null)
+                return;
+
+            var search = _search;
+            _search = null;
+
+            // An ordinary page, which the search may be waiting for, goes on.
+            if (IsLoadingNext && _isSearchPage)
+                IsLoadingNext = false;
+
+            IsSearching = false;
+            search.Cancel();
         }
 
         /// <summary>Repeats the failed request.</summary>
         public Task RetryAsync()
         {
+            if (_isSearchFailed)
+                return SearchOlderAsync();
+
             if (!_isNextFailed)
                 return RefreshAsync();
 
             _isNextFailed = false;
             ErrorText = null;
-            return LoadNextPageAsync();
+            return StartNextPageAsync();
         }
 
         public void Retry()
@@ -332,9 +473,103 @@ namespace SourceGit.ViewModels
 
         public void Close()
         {
+            StopSearch();
             _cancellation?.Cancel();
             _cancellation = null;
             _detail?.Close();
+        }
+
+        private Task StartNextPageAsync()
+        {
+            if (IsLoading)
+            {
+                _isNextWanted = true;
+                return Task.CompletedTask;
+            }
+
+            if (_cancellation == null || IsLoadingNext || IsSearching || IsEndReached || ErrorText != null || Revisions.Count == 0)
+                return Task.CompletedTask;
+
+            return _nextPage = LoadNextAsync(_cancellation.Token);
+        }
+
+        private async Task LoadNextAsync(CancellationToken token)
+        {
+            try
+            {
+                await LoadOlderAsync(Commands.SvnLogCommand.PageSize, token);
+            }
+            catch (Exception e)
+            {
+                if (token.IsCancellationRequested)
+                    return;
+
+                IsLoadingNext = false;
+                _isNextFailed = true;
+                ErrorText = e.Message;
+            }
+        }
+
+        /// <summary>
+        ///     Appends up to `size` revisions older than the loaded ones, to the list and to the cache. Returns how many
+        ///     came. On a failure `IsLoadingNext` is left to the caller.
+        /// </summary>
+        private async Task<int> LoadOlderAsync(int size, CancellationToken token)
+        {
+            var shown = _history;
+            var args = Commands.SvnLogCommand.GetNextPageArguments(_repositoryRoot, Path, Revisions[0].Revision, Revisions[^1].Revision, size);
+            _isSearchPage = size == SearchPageSize;
+            IsLoadingNext = true;
+
+            byte[] page;
+            try
+            {
+                page = await RunAsync(args, token);
+            }
+            catch (Commands.SvnException e) when (!token.IsCancellationRequested && e.Message.Contains("E195012", StringComparison.Ordinal))
+            {
+                // The page starts before the history does.
+                IsEndReached = true;
+                IsLoadingNext = false;
+                return 0;
+            }
+
+            var (history, revisions, pageCount) = await Task.Run(() =>
+            {
+                var count = Commands.SvnLogCommand.Parse(page).Count;
+                var appended = Commands.SvnCache.AppendHistory(shown, page);
+                var list = Commands.SvnLogCommand.Parse(appended);
+                Save(appended, list.Count, token);
+                return (appended, list, count);
+            }, token);
+            token.ThrowIfCancellationRequested();
+
+            Show(history, revisions);
+            IsEndReached = IsEnd(pageCount, revisions[^1].Revision, size);
+            IsLoadingNext = false;
+            return pageCount;
+        }
+
+        /// <summary>
+        ///     A list with new rows has lost its selection. A binding does not set the same object twice, so null
+        ///     goes first.
+        /// </summary>
+        private void SelectAgain()
+        {
+            var selected = _selectedRevision;
+            _selectedRevision = null;
+            OnPropertyChanged(nameof(SelectedRevision));
+            _selectedRevision = selected;
+            OnPropertyChanged(nameof(SelectedRevision));
+        }
+
+        private IEnumerable<Models.SvnRevision> FilterRevisions()
+        {
+            foreach (var revision in Revisions)
+            {
+                if (Matches(revision, _filter))
+                    yield return revision;
+            }
         }
 
         private void UpdateDetail()
@@ -410,8 +645,10 @@ namespace SourceGit.ViewModels
             _history = history;
             _isSyncing = true;
             Sync(Revisions, revisions);
+            Sync(VisibleRevisions, [.. FilterRevisions()]);
             _isSyncing = false;
             UpdateMark();
+            OnPropertyChanged(nameof(SearchSummary));
 
             // Raised even when the object is the same: the grid may have changed its row meanwhile.
             _selectedRevision = null;
@@ -458,6 +695,14 @@ namespace SourceGit.ViewModels
         private bool _isLoadingNext = false;
         private bool _isNextWanted = false;
         private bool _isNextFailed = false;
+        private bool _isSearching = false;
+        private bool _isSearchFailed = false;
+        private bool _isSearchPage = false;
+        private Task _firstPage = null;
+        private Task _nextPage = null;
+        private CancellationTokenSource _search = null;
+        private ObservableCollection<Models.SvnRevision> _visible = [];
+        private string _filter = "";
         private bool _isEndReached = false;
         private bool _isBranchMissing = false;
         private bool _isOtherPath = false;

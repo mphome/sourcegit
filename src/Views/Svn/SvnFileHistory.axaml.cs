@@ -2,6 +2,7 @@ using System;
 
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 
 namespace SourceGit.Views
@@ -12,6 +13,7 @@ namespace SourceGit.Views
         public SvnFileHistory()
         {
             InitializeComponent();
+            BlameEditor.TextArea.Caret.PositionChanged += OnBlameCaretMoved;
         }
 
         protected override void OnOpened(EventArgs e)
@@ -39,6 +41,20 @@ namespace SourceGit.Views
                 e.Handled = true;
                 _ = vm.LoadAsync();
             }
+        }
+
+        private void OnBlameCaretMoved(object sender, EventArgs e)
+        {
+            if (DataContext is ViewModels.SvnFileHistory { Blame: { } blame })
+                blame.SelectLine(BlameEditor.TextArea.Caret.Line);
+        }
+
+        private void OnCancelFullBlame(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is ViewModels.SvnFileHistory { Blame: { } blame })
+                blame.CancelFull();
+
+            e.Handled = true;
         }
 
         private void OnRevisionSelectionChanged(object sender, SelectionChangedEventArgs e)

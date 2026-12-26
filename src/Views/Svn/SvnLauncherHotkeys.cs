@@ -1,4 +1,7 @@
+using System.Linq;
+
 using Avalonia.Input;
+using Avalonia.VisualTree;
 
 namespace SourceGit.Views
 {
@@ -6,7 +9,7 @@ namespace SourceGit.Views
     public partial class Launcher
     {
         /// <summary>The caller has already checked that the command key is pressed.</summary>
-        private static bool HandleSvnHotkey(ViewModels.Launcher vm, KeyEventArgs e)
+        private bool HandleSvnHotkey(ViewModels.Launcher vm, KeyEventArgs e)
         {
             if (vm.ActivePage.Data is not ViewModels.SvnRepository svn)
                 return false;
@@ -21,6 +24,10 @@ namespace SourceGit.Views
                     break;
                 case Key.E:
                     svn.OpenInFileManager();
+                    break;
+                case Key.F when !e.KeyModifiers.HasFlag(KeyModifiers.Shift) && svn.IsDashboardVisible:
+                    // The focus may be anywhere in the window.
+                    this.GetVisualDescendants().OfType<SvnHistory>().FirstOrDefault(x => x.IsEffectivelyVisible)?.FocusSearch();
                     break;
                 default:
                     return false;

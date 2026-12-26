@@ -141,7 +141,7 @@
                              Text="●"
                              VerticalAlignment="Center"
                              Foreground="{DynamicResource Brush.Accent}"
-                             ToolTip.Tip="Revision of the working copy"
+                             ToolTip.Tip="{Binding $parent[v:SvnFileHistory].((vm:SvnFileHistory)DataContext).History.WorkingRevision, StringFormat='The file in the working copy is at r{0}.'}"
                              IsVisible="{Binding IsWorkingRevision}"/>
                   <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Author}" TextTrimming="CharacterEllipsis"/>
                   <TextBlock Grid.Row="0" Grid.Column="2"
@@ -177,18 +177,102 @@
                     Focusable="False"/>
 
       <Grid Grid.Column="2" RowDefinitions="Auto,*" Margin="4,4,8,8">
-        <TextBlock Grid.Row="0"
-                   Margin="4,0,0,4"
-                   Foreground="{DynamicResource Brush.FG2}"
-                   Text="{Binding History.Detail.SelectedChange.StatusText, FallbackValue=''}"/>
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,4">
+          <StackPanel Grid.Column="0" Orientation="Horizontal">
+            <RadioButton Classes="switch_button" GroupName="SvnFileHistoryMode" IsChecked="{Binding IsChangeMode, Mode=TwoWay}">
+              <TextBlock Margin="16,0" Text="Change" FontWeight="Bold"/>
+            </RadioButton>
+            <RadioButton Classes="switch_button" GroupName="SvnFileHistoryMode" IsChecked="{Binding IsBlameMode, Mode=TwoWay}">
+              <TextBlock Margin="16,0" Text="{DynamicResource Text.Blame}" FontWeight="Bold"/>
+            </RadioButton>
+          </StackPanel>
 
-        <ContentControl Grid.Row="1" Content="{Binding History.Detail.DiffContext, FallbackValue={x:Null}}">
+          <TextBlock Grid.Column="1"
+                     Margin="8,0" VerticalAlignment="Center"
+                     Foreground="{DynamicResource Brush.FG2}"
+                     TextTrimming="CharacterEllipsis"
+                     Text="{Binding History.Detail.SelectedChange.StatusText, FallbackValue=''}"
+                     IsVisible="{Binding IsChangeMode}"/>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal" IsVisible="{Binding IsBlameMode}">
+            <TextBlock Margin="0,0,8,0" VerticalAlignment="Center"
+                       Foreground="{DynamicResource Brush.FG2}"
+                       Text="{Binding Blame.RangeText, FallbackValue=''}"/>
+            <Button Classes="flat" Content="Full blame"
+                    ToolTip.Tip="Looks at the whole history of the file. It may take minutes."
+                    Command="{Binding Blame.RunFull}"
+                    IsVisible="{Binding Blame.CanRunFull, FallbackValue=False}"/>
+            <StackPanel Orientation="Horizontal" IsVisible="{Binding Blame.IsFullRunning, FallbackValue=False}">
+              <v:LoadingIcon Width="14" Height="14" Margin="0,0,8,0"/>
+              <TextBlock Margin="0,0,8,0" VerticalAlignment="Center" Text="Full blame is running..."/>
+              <Button Classes="flat" Content="Cancel" Click="OnCancelFullBlame"/>
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+
+        <ContentControl Grid.Row="1"
+                        Content="{Binding History.Detail.DiffContext, FallbackValue={x:Null}}"
+                        IsVisible="{Binding IsChangeMode}">
           <ContentControl.DataTemplates>
             <DataTemplate DataType="vm:DiffContext">
               <v:DiffView/>
             </DataTemplate>
           </ContentControl.DataTemplates>
         </ContentControl>
+
+        <!-- Hidden, never removed: the editor loses its margins when it is unloaded. -->
+        <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsBlameMode}">
+          <Border Grid.Row="0"
+                  Padding="8,4" Margin="0,0,0,4"
+                  Background="{DynamicResource Brush.Conflict}"
+                  IsVisible="{Binding Blame.ErrorText, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+            <Grid ColumnDefinitions="*,Auto">
+              <ScrollViewer Grid.Column="0" MaxHeight="120">
+                <SelectableTextBlock Text="{Binding Blame.ErrorText}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+              </ScrollViewer>
+              <Button Grid.Column="1" Classes="flat" Margin="8,0,0,0" VerticalAlignment="Center" Content="Retry" Command="{Binding Blame.Retry}"/>
+            </Grid>
+          </Border>
+
+          <v:BlameTextEditor Grid.Row="1"
+                             x:Name="BlameEditor"
+                             HorizontalScrollBarVisibility="Auto"
+                             VerticalScrollBarVisibility="Auto"
+                             BorderBrush="{DynamicResource Brush.Border2}"
+                             BorderThickness="1"
+                             Background="{DynamicResource Brush.Contents}"
+                             Foreground="{DynamicResource Brush.FG1}"
+                             FontFamily="{DynamicResource Fonts.Monospace}"
+                             FontSize="{Binding Source={x:Static vm:Preferences.Instance}, Path=EditorFontSize}"
+                             TabWidth="{Binding Source={x:Static vm:Preferences.Instance}, Path=EditorTabWidth}"
+                             File="{Binding Blame.FilePath, FallbackValue=''}"
+                             BlameData="{Binding Blame.Data, FallbackValue={x:Static vm:SvnBlame.NoData}}"
+                             IsVisible="{Binding Blame.HasData, FallbackValue=False}"/>
+
+          <TextBlock Grid.Row="1"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"
+                     FontSize="18" FontWeight="Bold"
+                     Foreground="{DynamicResource Brush.FG2}"
+                     Text="{Binding Blame.Message}"
+                     IsVisible="{Binding Blame.Message, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}"/>
+
+          <v:LoadingIcon Grid.Row="1" Width="48" Height="48" IsVisible="{Binding Blame.IsLoading, FallbackValue=False}"/>
+
+          <!-- The line under the caret. -->
+          <Grid Grid.Row="2" Height="28" ColumnDefinitions="Auto,Auto,*,Auto"
+                IsVisible="{Binding Blame.LineRevision, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+            <TextBlock Grid.Column="0" Margin="4,0,8,0" VerticalAlignment="Center"
+                       FontFamily="{DynamicResource Fonts.Monospace}" Foreground="DarkOrange"
+                       Text="{Binding Blame.LineRevision}"/>
+            <TextBlock Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center" Text="{Binding Blame.LineAuthor}"/>
+            <TextBlock Grid.Column="2" VerticalAlignment="Center"
+                       Text="{Binding Blame.LineMessage}" TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding Blame.LineMessage}"/>
+            <Button Grid.Column="3" Classes="flat" Margin="8,0,0,0" Content="Show in list"
+                    Command="{Binding Blame.GoToRevision}"
+                    IsVisible="{Binding Blame.CanGoToRevision, FallbackValue=False}"/>
+          </Grid>
+        </Grid>
       </Grid>
     </Grid>
   </Grid>
