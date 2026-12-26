@@ -10,18 +10,24 @@ namespace SourceGit.Commands
 {
     public static class SvnStatusCommand
     {
-        public static async Task<List<Models.SvnChange>> GetResultAsync(string root, CancellationToken token)
+        public static async Task<Models.SvnStatus> GetResultAsync(SvnRunner run, string root, CancellationToken token)
         {
-            string[] args = ["status", "--xml", "--non-interactive", "--ignore-externals"];
-            var output = await SvnCommand.RunAsync(root, args, token).ConfigureAwait(false);
-            return Parse(output, path => Directory.Exists(Path.Combine(root, path)));
+            List<string> args = ["status", "--xml", "--non-interactive", "--ignore-externals"];
+            var output = await run(args, token).ConfigureAwait(false);
+            return ParseStatus(output, path => Directory.Exists(Path.Combine(root, path)));
+        }
+
+        /// <summary>The changes only, see `ParseStatus`.</summary>
+        public static List<Models.SvnChange> Parse(byte[] xml, Func<string, bool> isDirectory)
+        {
+            return ParseStatus(xml, isDirectory).Changes;
         }
 
         /// <summary>
         ///     Parses `svn status --xml`. `isDirectory` tells whether a relative path is a folder on disk;
         ///     a deleted or missing folder is recognized by its nested entries or its move destination.
         /// </summary>
-        public static List<Models.SvnChange> Parse(byte[] xml, Func<string, bool> isDirectory)
+        public static Models.SvnStatus ParseStatus(byte[] xml, Func<string, bool> isDirectory)
         {
             XDocument doc;
             try
@@ -55,6 +61,7 @@ namespace SourceGit.Commands
             }
 
             var changes = new List<Models.SvnChange>();
+            var unchanged = new List<Models.SvnChange>();
             foreach (var (entry, changelist) in entries)
             {
                 var status = entry.Element("wc-status");
@@ -69,7 +76,13 @@ namespace SourceGit.Commands
                 if (item is "ignored" or "external")
                     continue;
                 if (!isConflicted && item is "normal" or "none" or "" && props is "normal" or "none" or "")
+                {
+                    // Not a change, but it keeps its changelist alive, e.g. after `svn revert`.
+                    if (changelist != null)
+                        unchanged.Add(new Models.SvnChange { Path = path, Item = "normal", Changelist = changelist });
+
                     continue;
+                }
 
                 var movedFrom = Normalize((string)status.Attribute("moved-from"));
                 var movedTo = Normalize((string)status.Attribute("moved-to"));
@@ -91,7 +104,7 @@ namespace SourceGit.Commands
                 changes.Add(change);
             }
 
-            return changes;
+            return new Models.SvnStatus(changes, unchanged);
         }
 
         private static string Normalize(string path)

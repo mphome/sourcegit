@@ -19,7 +19,7 @@ namespace SourceGit.Commands
     public delegate Task<byte[]> SvnRunner(List<string> args, CancellationToken token);
 
     /// <summary>
-    ///     Runs the `svn` command line client. Only read-only commands are used.
+    ///     Runs the `svn` command line client.
     /// </summary>
     public static class SvnCommand
     {

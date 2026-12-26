@@ -1,0 +1,69 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+
+namespace SourceGit.Models
+{
+    /// <summary>What lies on disk in folders which are going to be added.</summary>
+    public record SvnFolderScan(int Files, bool IsTruncated, bool HasMetadata)
+    {
+        public const int MaxFiles = 10_000;
+
+        /// <summary>
+        ///     Counts the files, hidden ones too: the defaults of the enumeration would skip `.git`. Links and
+        ///     junctions are not entered. A folder which cannot be read is not an error. `HasMetadata` tells that one of
+        ///     the folders, or a folder inside, is `.git` or `.svn`: `svn add` would take it as any other content.
+        /// </summary>
+        public static SvnFolderScan Run(IEnumerable<string> folders, CancellationToken token, int maxFiles = MaxFiles)
+        {
+            var options = new EnumerationOptions() { AttributesToSkip = 0, IgnoreInaccessible = true };
+            var files = 0;
+            var hasMetadata = false;
+
+            // By levels: a `.git` near the top is seen before the limit.
+            var pending = new Queue<DirectoryInfo>();
+            foreach (var folder in folders)
+            {
+                var info = new DirectoryInfo(folder);
+                hasMetadata |= IsMetadata(info.Name);
+                pending.Enqueue(info);
+            }
+
+            while (pending.Count > 0)
+            {
+                var folder = pending.Dequeue();
+                try
+                {
+                    if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                        continue;
+
+                    foreach (var entry in folder.EnumerateFileSystemInfos("*", options))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (entry is DirectoryInfo child)
+                        {
+                            hasMetadata |= IsMetadata(child.Name);
+                            pending.Enqueue(child);
+                        }
+                        else if (++files > maxFiles)
+                        {
+                            return new SvnFolderScan(maxFiles, true, hasMetadata);
+                        }
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                {
+                    // Removed meanwhile or closed to us.
+                }
+            }
+
+            return new SvnFolderScan(files, false, hasMetadata);
+        }
+
+        private static bool IsMetadata(string name)
+        {
+            return name is ".git" or ".svn";
+        }
+    }
+}

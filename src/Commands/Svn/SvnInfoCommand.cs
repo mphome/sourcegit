@@ -17,6 +17,12 @@ namespace SourceGit.Commands
             return Parse(output);
         }
 
+        public static async Task<Models.SvnInfo> GetResultAsync(SvnRunner run, string path, CancellationToken token)
+        {
+            List<string> args = ["info", "--xml", "--non-interactive", "--", SvnCommand.EscapePath(path)];
+            return Parse(await run(args, token).ConfigureAwait(false));
+        }
+
         /// <summary>
         ///     `path` of a working copy and its folders up to the root, the nearest first. Paths are relative to the root.
         /// </summary>

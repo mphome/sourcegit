@@ -16,7 +16,19 @@ namespace SourceGit.Models
         public string Name { get; }
         public List<Change> Changes { get; } = [];
 
+        /// <summary>Files of the changelist without changes.</summary>
+        public List<string> Unchanged { get; } = [];
+
         public bool IsChangelist => Kind == SvnChangeGroupKind.Changelist;
+        public bool HasUnchanged => Unchanged.Count > 0;
+        public string UnchangedText => $"Unchanged files: {Unchanged.Count}";
+
+        /// <summary>For a tooltip: the first paths of the unchanged files.</summary>
+        public string UnchangedPaths => Unchanged.Count <= MaxShownPaths
+            ? string.Join('\n', Unchanged)
+            : $"{string.Join('\n', Unchanged.GetRange(0, MaxShownPaths))}\n... and {Unchanged.Count - MaxShownPaths} more";
+
+        private const int MaxShownPaths = 30;
 
         public SvnChangeGroup(SvnChangeGroupKind kind, string name)
         {
@@ -25,11 +37,12 @@ namespace SourceGit.Models
         }
 
         /// <summary>
-        ///     Changelists by name, then `No changelist`, then `Unversioned`. Empty groups are omitted.
+        ///     Changelists by name, then `No changelist`, then `Unversioned`. Empty groups are omitted; a changelist
+        ///     with unchanged files only is not empty.
         ///     A structural directory without a changelist is shown in every changelist that has files
         ///     inside it (or inside its move destination) instead of `No changelist`.
         /// </summary>
-        public static List<SvnChangeGroup> Build(IReadOnlyList<SvnChange> changes)
+        public static List<SvnChangeGroup> Build(IReadOnlyList<SvnChange> changes, IReadOnlyList<SvnChange> unchanged = null)
         {
             var changelists = new Dictionary<string, SvnChangeGroup>(StringComparer.Ordinal);
             foreach (var change in changes)
@@ -91,6 +104,18 @@ namespace SourceGit.Models
                     noChangelist.Changes.Add(change);
             }
 
+            // After the folders are placed: they follow the changed files.
+            foreach (var file in unchanged ?? [])
+            {
+                if (!changelists.TryGetValue(file.Changelist, out var group))
+                {
+                    group = new SvnChangeGroup(SvnChangeGroupKind.Changelist, file.Changelist);
+                    changelists.Add(file.Changelist, group);
+                }
+
+                group.Unchanged.Add(file.Path);
+            }
+
             var groups = new List<SvnChangeGroup>(changelists.Values);
             groups.Sort((l, r) => NumericSort.Compare(l.Name, r.Name));
 
@@ -100,7 +125,10 @@ namespace SourceGit.Models
                 groups.Add(unversioned);
 
             foreach (var group in groups)
+            {
                 group.Changes.Sort((l, r) => NumericSort.Compare(l.Path, r.Path));
+                group.Unchanged.Sort(NumericSort.Compare);
+            }
 
             return groups;
         }

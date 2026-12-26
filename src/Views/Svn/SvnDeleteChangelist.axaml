@@ -1,0 +1,15 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SourceGit.ViewModels"
+             x:Class="SourceGit.Views.SvnDeleteChangelist"
+             x:DataType="vm:SvnDeleteChangelist">
+  <StackPanel Orientation="Vertical" Margin="8,0,0,0">
+    <StackPanel Orientation="Horizontal">
+      <Path Width="16" Height="16" Data="{StaticResource Icons.Clear}"/>
+      <TextBlock FontSize="18" Margin="8,0,0,0" Classes="bold" Text="Remove changelist"/>
+    </StackPanel>
+
+    <TextBlock Margin="8,16,8,0" FontWeight="Bold" Text="{Binding Name}" TextWrapping="Wrap"/>
+    <TextBlock Margin="8,8,8,0" Text="{Binding Text}" TextWrapping="Wrap"/>
+  </StackPanel>
+</UserControl>

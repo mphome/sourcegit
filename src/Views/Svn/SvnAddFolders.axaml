@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SourceGit.ViewModels"
+             x:Class="SourceGit.Views.SvnAddFolders"
+             x:DataType="vm:SvnAddFolders">
+  <StackPanel Orientation="Vertical" Margin="8,0,8,0">
+    <StackPanel Orientation="Horizontal">
+      <Path Width="16" Height="16" Data="{StaticResource Icons.Folder.Add}"/>
+      <TextBlock FontSize="18" Margin="8,0,0,0" Classes="bold" Text="Add folders"/>
+    </StackPanel>
+
+    <ScrollViewer Margin="8,16,0,0" MaxHeight="120">
+      <ItemsControl ItemsSource="{Binding Folders}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="x:String">
+            <TextBlock Text="{Binding}" TextTrimming="PrefixCharacterEllipsis"/>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <TextBlock Margin="8,4,0,0"
+               Foreground="{DynamicResource Brush.FG2}"
+               Text="{Binding FilesText}"
+               IsVisible="{Binding FilesText, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+
+    <RadioButton Margin="8,12,0,0" GroupName="SvnAddDepth" Content="With all contents" IsChecked="{Binding WithContents, Mode=TwoWay}"/>
+    <TextBlock Margin="34,0,0,0"
+               Foreground="{DynamicResource Brush.FG2}"
+               TextWrapping="Wrap"
+               Text="{Binding CountText}"/>
+    <TextBlock Margin="34,0,0,0"
+               Foreground="{DynamicResource Brush.FG2}"
+               TextWrapping="Wrap"
+               Text="SVN skips ignored files."/>
+    <RadioButton Margin="8,4,0,0" GroupName="SvnAddDepth" Content="Folders only" IsChecked="{Binding FoldersOnly, Mode=TwoWay}"/>
+    <TextBlock Margin="34,0,0,0"
+               Foreground="{DynamicResource Brush.FG2}"
+               TextWrapping="Wrap"
+               Text="Their contents are selected afterwards."/>
+
+    <Border Margin="8,8,0,0" Padding="8,4"
+            Background="{DynamicResource Brush.Conflict}"
+            IsVisible="{Binding Warning, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+    </Border>
+
+    <TextBlock Margin="8,8,0,0"
+               TextWrapping="Wrap"
+               Text="{Binding ChangelistText}"
+               IsVisible="{Binding ChangelistText, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+
+    <Grid Margin="8,12,0,0" ColumnDefinitions="Auto,*" IsVisible="{Binding AsksName}">
+      <TextBlock Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center" Text="New changelist:"/>
+      <TextBox Grid.Column="1" CornerRadius="3" Text="{Binding Name, Mode=TwoWay}"/>
+    </Grid>
+  </StackPanel>
+</UserControl>

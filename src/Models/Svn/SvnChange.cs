@@ -1,5 +1,13 @@
+using System.Collections.Generic;
+
 namespace SourceGit.Models
 {
+    /// <summary>
+    ///     The result of `svn status`. `Unchanged` are the files of changelists which have no changes: they are not
+    ///     listed or counted as changes.
+    /// </summary>
+    public record SvnStatus(List<SvnChange> Changes, List<SvnChange> Unchanged);
+
     /// <summary>
     ///     One entry of `svn status`. The state shared with the display controls is kept in `WorkTree`,
     ///     the exact SVN status is kept here.

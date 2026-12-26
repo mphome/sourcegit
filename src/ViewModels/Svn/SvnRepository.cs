@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -10,7 +11,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace SourceGit.ViewModels
 {
-    /// <summary>A tab with one SVN working copy. Read-only.</summary>
+    /// <summary>A tab with one SVN working copy. It is changed by the commands of changelists and by `svn add`, never its content.</summary>
     public class SvnRepository : ObservableObject
     {
         public string FullPath { get; }
@@ -60,6 +61,20 @@ namespace SourceGit.ViewModels
         {
             get => _errorText;
             private set => SetProperty(ref _errorText, value);
+        }
+
+        /// <summary>A command which changes the working copy is running. Only one at a time.</summary>
+        public bool IsWriting
+        {
+            get => _isWriting;
+            private set => SetProperty(ref _isWriting, value);
+        }
+
+        /// <summary>Why the last command which changes the working copy failed. A refresh keeps it.</summary>
+        public string CommandErrorText
+        {
+            get => _commandErrorText;
+            private set => SetProperty(ref _commandErrorText, value);
         }
 
         public bool IsLoading
@@ -167,8 +182,17 @@ namespace SourceGit.ViewModels
             private set => SetProperty(ref _tree, value);
         }
 
-        /// <summary>Runs `svn` for the history and the tree.</summary>
+        /// <summary>Runs `svn` in the root of the working copy.</summary>
         public Commands.SvnRunner Run { get; init; }
+
+        /// <summary>Hands a result of the background load to the UI thread.</summary>
+        public Action<Action> Dispatch { get; init; } = action => Dispatcher.UIThread.Post(action);
+
+        /// <summary>Why a name cannot be given to a changelist, or null.</summary>
+        public Func<string, string> CheckChangelistName { get; init; } = Models.SvnChangelist.CheckName;
+
+        /// <summary>The running or the last load of `Refresh`.</summary>
+        public Task Loading { get; private set; } = Task.CompletedTask;
 
         /// <summary>Of the past revisions. Null for the folder of the application.</summary>
         public Commands.SvnCache Cache { get; init; }
@@ -194,7 +218,8 @@ namespace SourceGit.ViewModels
 
             var token = _cancellation.Token;
             IsLoading = true;
-            _ = Task.Run(() => LoadAsync(token), token);
+            // Not cancelled before it starts: `Loading` is awaited.
+            Loading = Task.Run(() => LoadAsync(token));
 
             if (!IsDashboardVisible)
                 return;
@@ -221,6 +246,121 @@ namespace SourceGit.ViewModels
             return new SvnFileHistory(change.Path, GetCache(), Run, (option, previous) => new DiffContext(workingCopy, option, previous));
         }
 
+        public void DismissCommandError()
+        {
+            CommandErrorText = null;
+        }
+
+        /// <summary>The names of the shown changelists.</summary>
+        public List<string> GetChangelistNames()
+        {
+            return _groups.FindAll(x => x.IsChangelist).ConvertAll(x => x.Name);
+        }
+
+        /// <summary>The files of the selection which can change their changelist. A folder stands for its files.</summary>
+        public static List<Models.SvnChange> GetMovable(ChangeSelection selection)
+        {
+            var files = new List<Models.SvnChange>();
+            foreach (var change in selection?.Changes ?? [])
+            {
+                if (change is Models.SvnChange file && Models.SvnChangelist.CanMove(file))
+                    files.Add(file);
+            }
+
+            return files;
+        }
+
+        public Task MoveToChangelistAsync(List<string> paths, string name)
+        {
+            return WriteAsync(name, async () =>
+            {
+                ThrowIfBadName(name);
+                await RunBatchesAsync(Commands.SvnChangelistCommand.GetAssignArguments(name, paths));
+            });
+        }
+
+        public Task RemoveFromChangelistAsync(List<string> paths)
+        {
+            return WriteAsync(null, () => RunBatchesAsync(Commands.SvnChangelistCommand.GetRemoveArguments(paths)));
+        }
+
+        /// <summary>Moves all files of a changelist, the unchanged ones too, to a new one.</summary>
+        public Task RenameChangelistAsync(string oldName, string newName)
+        {
+            return WriteAsync(newName, async () =>
+            {
+                ThrowIfBadName(newName);
+
+                var (all, paths) = await ReadChangelistAsync(oldName);
+                if (all.Exists(x => x.Changelist == newName))
+                    throw new Commands.SvnException($"Changelist '{newName}' already exists.");
+
+                await RunBatchesAsync(Commands.SvnChangelistCommand.GetAssignArguments(newName, paths));
+            });
+        }
+
+        /// <summary>Takes all files out of a changelist. Their content is not touched.</summary>
+        public Task RemoveChangelistAsync(string name)
+        {
+            return WriteAsync(null, async () =>
+            {
+                var (_, paths) = await ReadChangelistAsync(name);
+                await RunBatchesAsync(Commands.SvnChangelistCommand.GetRemoveArguments(paths));
+            });
+        }
+
+        /// <summary>The unversioned files and folders of the selection.</summary>
+        public static List<Models.SvnChange> GetAddable(ChangeSelection selection)
+        {
+            var found = new List<Models.SvnChange>();
+            foreach (var change in selection?.Changes ?? [])
+            {
+                if (change is Models.SvnChange item && Models.SvnAdd.CanAdd(item))
+                    found.Add(item);
+            }
+
+            return found;
+        }
+
+        /// <summary>
+        ///     Adds unversioned files and folders, folders `withContents` or alone. With `changelist` the files added
+        ///     by this command go into it; folders cannot.
+        /// </summary>
+        public Task AddAsync(List<Models.SvnChange> items, bool withContents, string changelist = null)
+        {
+            return WriteAsync(changelist, async () =>
+            {
+                if (changelist != null)
+                    ThrowIfBadName(changelist);
+
+                // What is not unversioned anymore is skipped.
+                var unversioned = await ReadUnversionedAsync();
+                var files = new List<string>();
+                var folders = new List<string>();
+                foreach (var item in items)
+                {
+                    if (unversioned.TryGetValue(item.Path, out var fresh))
+                        (fresh.IsDirectory ? folders : files).Add(fresh.Path);
+                }
+
+                if (files.Count == 0 && folders.Count == 0)
+                    throw new Commands.SvnException("Nothing to add: the selected files are not unversioned anymore.");
+
+                var errors = new List<string>();
+                foreach (var batch in Commands.SvnAddCommand.GetFileArguments(files))
+                    await AddBatchAsync(batch, files, errors);
+
+                foreach (var folder in folders)
+                    await TryRunAsync(Commands.SvnAddCommand.GetFolderArguments(folder, withContents), errors);
+
+                if (changelist != null)
+                    await MoveAddedAsync(changelist, files, folders, errors);
+
+                if (errors.Count > 0)
+                    throw new Commands.SvnException(Models.SvnAdd.JoinErrors(errors));
+            });
+        }
+
         public void OpenInFileManager()
         {
             Native.OS.OpenInFileManager(FullPath);
@@ -230,13 +370,13 @@ namespace SourceGit.ViewModels
         {
             try
             {
-                var info = await Commands.SvnInfoCommand.GetResultAsync(FullPath, token).ConfigureAwait(false);
+                var info = await Commands.SvnInfoCommand.GetResultAsync(Run, FullPath, token).ConfigureAwait(false);
 
                 // The history does not wait for `svn status`, which is slow in a big working copy.
                 Post(token, () => ApplyInfo(info));
-                var changes = await Commands.SvnStatusCommand.GetResultAsync(FullPath, token).ConfigureAwait(false);
-                var groups = Models.SvnChangeGroup.Build(changes);
-                Post(token, () => Apply(changes.Count, groups));
+                var status = await Commands.SvnStatusCommand.GetResultAsync(Run, FullPath, token).ConfigureAwait(false);
+                var groups = Models.SvnChangeGroup.Build(status.Changes, status.Unchanged);
+                Post(token, () => Apply(status.Changes.Count, groups));
 
                 var workingCopies = await FindWorkingCopiesAsync(info, token).ConfigureAwait(false);
                 Post(token, () => ApplyWorkingCopies(workingCopies));
@@ -251,10 +391,166 @@ namespace SourceGit.ViewModels
             }
         }
 
-        private static void Post(CancellationToken token, Action action)
+        /// <summary>
+        ///     Runs a command which changes the working copy, then reads its status again, also after a failure: some
+        ///     files may have moved. `target` is the changelist which gets the files, null for `No changelist`.
+        ///     Neither F5 nor closing the tab stops the command.
+        /// </summary>
+        private async Task WriteAsync(string target, Func<Task> command)
+        {
+            if (IsWriting || _isClosed)
+                return;
+
+            IsWriting = true;
+            CommandErrorText = null;
+            try
+            {
+                await command();
+            }
+            catch (Exception e)
+            {
+                CommandErrorText = e.Message;
+            }
+
+            if (!_isClosed)
+            {
+                // Shown if the selected group is gone.
+                _nextGroup = target == null
+                    ? (Models.SvnChangeGroupKind.NoChangelist, "No changelist")
+                    : (Models.SvnChangeGroupKind.Changelist, target);
+
+                Refresh();
+                await Loading;
+            }
+
+            IsWriting = false;
+        }
+
+        private void ThrowIfBadName(string name)
+        {
+            if (CheckChangelistName(name) is { } error)
+                throw new Commands.SvnException(error);
+        }
+
+        /// <summary>
+        ///     A rejected file stops `svn add`, and the targets after it are not added: the ones which are still
+        ///     unversioned are then added one by one.
+        /// </summary>
+        private async Task AddBatchAsync(List<string> batch, List<string> files, List<string> errors)
+        {
+            var failure = new List<string>();
+            if (await TryRunAsync(batch, failure))
+                return;
+
+            try
+            {
+                var targets = new HashSet<string>(batch, StringComparer.Ordinal);
+                var status = await ReadStatusAsync();
+                var fresh = status.Changes.ToDictionary(x => x.Path, StringComparer.Ordinal);
+                var count = errors.Count;
+                var isLost = false;
+
+                foreach (var path in files)
+                {
+                    if (!targets.Contains(Commands.SvnCommand.EscapePath(path)))
+                        continue;
+
+                    if (!fresh.TryGetValue(path, out var item))
+                        isLost = true;
+                    else if (Models.SvnAdd.CanAdd(item))
+                        await TryRunAsync(Commands.SvnAddCommand.GetFileArguments([path])[0], errors);
+                }
+
+                // E.g. removed from disk meanwhile: no single run tells about it.
+                if (isLost && errors.Count == count)
+                    errors.AddRange(failure);
+            }
+            catch (Exception e)
+            {
+                errors.AddRange(failure);
+                errors.Add(e.Message);
+            }
+        }
+
+        private async Task MoveAddedAsync(string changelist, List<string> files, List<string> folders, List<string> errors)
+        {
+            try
+            {
+                var selected = new HashSet<string>(files, StringComparer.Ordinal);
+                var status = await ReadStatusAsync();
+                var added = status.Changes
+                    .Where(x => x.Item == "added" && !x.IsDirectory && Models.SvnAdd.IsCovered(x.Path, selected, folders))
+                    .Select(x => x.Path)
+                    .ToList();
+
+                foreach (var args in Commands.SvnChangelistCommand.GetAssignArguments(changelist, added))
+                    await TryRunAsync(args, errors);
+            }
+            catch (Exception e)
+            {
+                errors.Add(e.Message);
+            }
+        }
+
+        private async Task<Dictionary<string, Models.SvnChange>> ReadUnversionedAsync()
+        {
+            var status = await ReadStatusAsync();
+            return status.Changes.Where(Models.SvnAdd.CanAdd).ToDictionary(x => x.Path, StringComparer.Ordinal);
+        }
+
+        private Task<Models.SvnStatus> ReadStatusAsync()
+        {
+            return Task.Run(() => Commands.SvnStatusCommand.GetResultAsync(Run, FullPath, CancellationToken.None));
+        }
+
+        private async Task<bool> TryRunAsync(List<string> args, List<string> errors)
+        {
+            try
+            {
+                await Task.Run(() => Run(args, CancellationToken.None));
+                return true;
+            }
+            catch (Exception e)
+            {
+                errors.Add(e.Message);
+                return false;
+            }
+        }
+
+        /// <summary>A fresh status: all files of changelists and the paths of the ones of `name`.</summary>
+        private async Task<(List<Models.SvnChange> All, List<string> Paths)> ReadChangelistAsync(string name)
+        {
+            var status = await ReadStatusAsync();
+
+            List<Models.SvnChange> all = [.. status.Changes, .. status.Unchanged];
+            var paths = all.FindAll(x => x.Changelist == name && !x.IsDirectory).ConvertAll(x => x.Path);
+            return (all, paths);
+        }
+
+        /// <summary>A failure does not stop the other batches: `svn` also goes on after a bad target.</summary>
+        private async Task RunBatchesAsync(List<List<string>> batches)
+        {
+            Exception first = null;
+            foreach (var args in batches)
+            {
+                try
+                {
+                    await Task.Run(() => Run(args, CancellationToken.None));
+                }
+                catch (Exception e)
+                {
+                    first ??= e;
+                }
+            }
+
+            if (first != null)
+                throw first;
+        }
+
+        private void Post(CancellationToken token, Action action)
         {
             // Checked on the UI thread, where `Refresh` and `Close` cancel the token.
-            Dispatcher.UIThread.Post(() =>
+            Dispatch(() =>
             {
                 if (!token.IsCancellationRequested)
                     action();
@@ -398,7 +694,11 @@ namespace SourceGit.ViewModels
             var oldPath = _selectedChange?.Path;
 
             var group = oldGroup == null ? null : groups.Find(x => x.Kind == oldGroup.Kind && x.Name == oldGroup.Name);
+            if (group == null && _nextGroup is { } next)
+                group = groups.Find(x => x.Kind == next.Kind && x.Name == next.Name);
+
             group ??= groups.Count > 0 ? groups[0] : null;
+            _nextGroup = null;
             var change = group?.Changes.Find(x => x.Path == oldPath);
 
             ErrorText = null;
@@ -508,6 +808,9 @@ namespace SourceGit.ViewModels
         private string _selectedCopyPath = null;
         private SvnRepositoryTree _tree = null;
         private bool _isClosed = false;
+        private bool _isWriting = false;
+        private string _commandErrorText = null;
+        private (Models.SvnChangeGroupKind Kind, string Name)? _nextGroup = null;
         private List<SvnWorkingCopyItem> _workingCopies = [];
     }
 }

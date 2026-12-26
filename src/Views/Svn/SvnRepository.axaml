@@ -83,16 +83,31 @@
             CornerRadius="8">
       <Border CornerRadius="8" ClipToBounds="True">
         <Grid RowDefinitions="Auto,*">
-          <!-- Error of the last refresh -->
-          <Border Grid.Row="0"
-                  Padding="8,4"
-                  Background="{DynamicResource Brush.Conflict}"
-                  IsVisible="{Binding ErrorText, Converter={x:Static ObjectConverters.IsNotNull}}">
-            <SelectableTextBlock Text="{Binding ErrorText}"
-                                 MaxHeight="120"
-                                 TextWrapping="Wrap"
-                                 Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
-          </Border>
+          <StackPanel Grid.Row="0" Spacing="1">
+            <!-- Error of the last command which changes the working copy: stays until closed -->
+            <Border Padding="8,4"
+                    Background="{DynamicResource Brush.Conflict}"
+                    IsVisible="{Binding CommandErrorText, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <Grid ColumnDefinitions="*,Auto">
+                <ScrollViewer Grid.Column="0" MaxHeight="120">
+                  <SelectableTextBlock Text="{Binding CommandErrorText}"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+                </ScrollViewer>
+                <Button Grid.Column="1" Classes="flat" Margin="8,0,0,0" VerticalAlignment="Center" Content="Close" Command="{Binding DismissCommandError}"/>
+              </Grid>
+            </Border>
+
+            <!-- Error of the last refresh -->
+            <Border Padding="8,4"
+                    Background="{DynamicResource Brush.Conflict}"
+                    IsVisible="{Binding ErrorText, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <SelectableTextBlock Text="{Binding ErrorText}"
+                                   MaxHeight="120"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+            </Border>
+          </StackPanel>
 
           <v:SvnDashboard Grid.Row="1" IsVisible="{Binding IsDashboardVisible}"/>
           <v:SvnLocalChanges Grid.Row="1" IsVisible="{Binding IsLocalChangesVisible}"/>

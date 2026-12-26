@@ -7,7 +7,7 @@ using Avalonia.Input;
 
 namespace SourceGit.Views
 {
-    /// <summary>Menu and hotkeys of the change list. Nothing here changes the working copy.</summary>
+    /// <summary>Menus and hotkeys of the changelists and of the change list: changelists and `svn add` are run from here.</summary>
     public partial class SvnLocalChanges : UserControl
     {
         public SvnLocalChanges()
@@ -68,6 +68,9 @@ namespace SourceGit.Views
                 menu.Items.Add(new MenuItem() { Header = "-" });
             }
 
+            AddAddItems(menu, vm, selection);
+            AddChangelistItems(menu, vm, selection);
+
             var copyPath = new MenuItem();
             copyPath.Header = App.Text("CopyPath");
             copyPath.Icon = this.CreateMenuIcon("Icons.Copy");
@@ -92,6 +95,186 @@ namespace SourceGit.Views
 
             menu.Open(sender as Control);
             e.Handled = true;
+        }
+
+        private void OnGroupContextRequested(object sender, ContextRequestedEventArgs e)
+        {
+            if (DataContext is not ViewModels.SvnRepository vm ||
+                sender is not Control { DataContext: Models.SvnChangeGroup { IsChangelist: true } group } row)
+                return;
+
+            var copy = new MenuItem();
+            copy.Header = "Copy name";
+            copy.Icon = this.CreateMenuIcon("Icons.Copy");
+            copy.Tag = OperatingSystem.IsMacOS() ? "⌘+C" : "Ctrl+C";
+            copy.Click += async (_, ev) =>
+            {
+                ev.Handled = true;
+                await this.CopyTextAsync(group.Name);
+            };
+
+            var rename = new MenuItem();
+            rename.Header = "Rename...";
+            rename.Icon = this.CreateMenuIcon("Icons.Rename");
+            rename.IsEnabled = !vm.IsWriting;
+            rename.Click += (_, ev) =>
+            {
+                ShowPopup(vm, new ViewModels.SvnRenameChangelist(vm, group.Name));
+                ev.Handled = true;
+            };
+
+            var remove = new MenuItem();
+            remove.Header = "Remove changelist";
+            remove.Icon = this.CreateMenuIcon("Icons.Clear");
+            remove.IsEnabled = !vm.IsWriting;
+            remove.Click += (_, ev) =>
+            {
+                ShowPopup(vm, new ViewModels.SvnDeleteChangelist(vm, group));
+                ev.Handled = true;
+            };
+
+            var menu = new ContextMenu();
+            menu.Items.Add(copy);
+            menu.Items.Add(new MenuItem() { Header = "-" });
+            menu.Items.Add(rename);
+            menu.Items.Add(remove);
+            menu.Open(row);
+            e.Handled = true;
+        }
+
+        private async void OnGroupKeyDown(object _, KeyEventArgs e)
+        {
+            var cmdKey = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            if (e.Key == Key.C && e.KeyModifiers == cmdKey &&
+                DataContext is ViewModels.SvnRepository { SelectedGroup: { IsChangelist: true } group })
+            {
+                e.Handled = true;
+                await this.CopyTextAsync(group.Name);
+            }
+        }
+
+        private void AddChangelistItems(ContextMenu menu, ViewModels.SvnRepository vm, ViewModels.ChangeSelection selection)
+        {
+            var files = ViewModels.SvnRepository.GetMovable(selection);
+            var paths = files.ConvertAll(x => x.Path);
+            var listed = files.FindAll(x => x.Changelist != null).ConvertAll(x => x.Path);
+
+            var move = new MenuItem();
+            move.Header = "Move to changelist";
+            move.Icon = this.CreateMenuIcon("Icons.List");
+            move.IsEnabled = files.Count > 0 && !vm.IsWriting;
+
+            foreach (var name in vm.GetChangelistNames())
+            {
+                if (files.TrueForAll(x => x.Changelist == name))
+                    continue;
+
+                // A `TextBlock`, so that `_` of a name is not taken as an access key.
+                var target = new MenuItem();
+                target.Header = new TextBlock() { Text = name };
+                target.IsEnabled = vm.CheckChangelistName(name) == null;
+                target.Click += async (_, ev) =>
+                {
+                    ev.Handled = true;
+                    await vm.MoveToChangelistAsync(paths, name);
+                };
+                move.Items.Add(target);
+            }
+
+            if (move.Items.Count > 0)
+                move.Items.Add(new MenuItem() { Header = "-" });
+
+            var create = new MenuItem();
+            create.Header = "New changelist...";
+            create.Click += (_, ev) =>
+            {
+                ShowPopup(vm, new ViewModels.SvnNewChangelist(vm, paths));
+                ev.Handled = true;
+            };
+            move.Items.Add(create);
+            menu.Items.Add(move);
+
+            var remove = new MenuItem();
+            remove.Header = "Remove from changelist";
+            remove.Icon = this.CreateMenuIcon("Icons.Clear");
+            remove.IsEnabled = listed.Count > 0 && !vm.IsWriting;
+            remove.Click += async (_, ev) =>
+            {
+                ev.Handled = true;
+                await vm.RemoveFromChangelistAsync(listed);
+            };
+            menu.Items.Add(remove);
+            menu.Items.Add(new MenuItem() { Header = "-" });
+        }
+
+        /// <summary>Items of unversioned files and folders only.</summary>
+        private void AddAddItems(ContextMenu menu, ViewModels.SvnRepository vm, ViewModels.ChangeSelection selection)
+        {
+            var items = ViewModels.SvnRepository.GetAddable(selection);
+            if (items.Count == 0)
+                return;
+
+            // Folders are asked about first: with their contents or alone.
+            var hasFolders = items.Exists(x => x.IsDirectory);
+
+            var add = new MenuItem();
+            add.Header = "Add";
+            add.Icon = this.CreateMenuIcon("Icons.File.Add");
+            add.IsEnabled = !vm.IsWriting;
+            add.Click += async (_, ev) =>
+            {
+                ev.Handled = true;
+                if (hasFolders)
+                    ShowPopup(vm, new ViewModels.SvnAddFolders(vm, items));
+                else
+                    await vm.AddAsync(items, false);
+            };
+            menu.Items.Add(add);
+
+            var addTo = new MenuItem();
+            addTo.Header = "Add to changelist";
+            addTo.Icon = this.CreateMenuIcon("Icons.List");
+            addTo.IsEnabled = !vm.IsWriting;
+
+            foreach (var name in vm.GetChangelistNames())
+            {
+                // A `TextBlock`, so that `_` of a name is not taken as an access key.
+                var target = new MenuItem();
+                target.Header = new TextBlock() { Text = name };
+                target.IsEnabled = vm.CheckChangelistName(name) == null;
+                target.Click += async (_, ev) =>
+                {
+                    ev.Handled = true;
+                    if (hasFolders)
+                        ShowPopup(vm, new ViewModels.SvnAddFolders(vm, items, name));
+                    else
+                        await vm.AddAsync(items, false, name);
+                };
+                addTo.Items.Add(target);
+            }
+
+            if (addTo.Items.Count > 0)
+                addTo.Items.Add(new MenuItem() { Header = "-" });
+
+            var create = new MenuItem();
+            create.Header = "New changelist...";
+            create.Click += (_, ev) =>
+            {
+                ShowPopup(vm, hasFolders
+                    ? new ViewModels.SvnAddFolders(vm, items, asksName: true)
+                    : new ViewModels.SvnNewChangelist(vm, items));
+                ev.Handled = true;
+            };
+            addTo.Items.Add(create);
+            menu.Items.Add(addTo);
+        }
+
+        /// <summary>Over the page of this tab, as the dialogs of a Git repository.</summary>
+        private void ShowPopup(ViewModels.SvnRepository vm, ViewModels.Popup popup)
+        {
+            if (TopLevel.GetTopLevel(this) is { DataContext: ViewModels.Launcher { ActivePage: { } page } } &&
+                page.Data == vm && page.CanCreatePopup())
+                page.Popup = popup;
         }
 
         private async void OnChangeKeyDown(object _, KeyEventArgs e)
