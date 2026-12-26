@@ -1,0 +1,179 @@
+<v:ChromelessWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                    xmlns:m="using:SourceGit.Models"
+                    xmlns:vm="using:SourceGit.ViewModels"
+                    xmlns:v="using:SourceGit.Views"
+                    mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="600"
+                    x:Class="SourceGit.Views.SvnUpdate"
+                    x:DataType="vm:SvnUpdate"
+                    x:Name="ThisControl"
+                    Title="Update working copy"
+                    Icon="/App.ico"
+                    Width="700" Height="600"
+                    MinWidth="500" MinHeight="400"
+                    CanResize="True"
+                    WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <!-- TitleBar -->
+    <Grid Grid.Row="0" Height="28" IsVisible="{Binding !#ThisControl.UseSystemWindowFrame}">
+      <Border Background="{DynamicResource Brush.TitleBar}"
+              BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Brush.Border0}"
+              DoubleTapped="MaximizeOrRestoreWindow"
+              PointerPressed="BeginMoveWindow"/>
+
+      <Path Width="14" Height="14"
+            Margin="10,0,0,0"
+            HorizontalAlignment="Left"
+            Data="{StaticResource Icons.Pull}"
+            IsVisible="{OnPlatform True, macOS=False}"/>
+
+      <TextBlock Classes="bold"
+                 Text="Update working copy"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                 IsHitTestVisible="False"/>
+
+      <v:CaptionButtons HorizontalAlignment="Right"
+                        IsVisible="{OnPlatform True, macOS=False}"/>
+    </Grid>
+
+    <!-- Where the update comes from -->
+    <Grid Grid.Row="1" Margin="8,8,8,0" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+      <TextBlock Grid.Column="0" Text="Update from:" Foreground="{DynamicResource Brush.FG2}" VerticalAlignment="Center"/>
+      <SelectableTextBlock Grid.Column="1" Margin="6,0,0,0" Text="{Binding Url}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+      <v:LoadingIcon Grid.Column="2" Width="14" Height="14" IsVisible="{Binding IsBusy}"/>
+      <SelectableTextBlock Grid.Row="1" Grid.ColumnSpan="3" Margin="0,4,0,0" Text="{Binding RevisionText}"/>
+    </Grid>
+
+    <!-- Incoming and missing -->
+    <Grid Grid.Row="2" Margin="8" RowDefinitions="Auto,*,Auto,Auto">
+      <TextBlock Grid.Row="0" Classes="bold" Margin="0,0,0,4" Text="{Binding RowsHeader}"/>
+
+      <Border Grid.Row="1"
+              BorderThickness="1"
+              BorderBrush="{DynamicResource Brush.Border2}"
+              Background="{DynamicResource Brush.Contents}">
+        <ListBox Background="Transparent"
+                 ItemsSource="{Binding Rows}"
+                 SelectionMode="Single"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Margin" Value="0"/>
+              <Setter Property="Padding" Value="4,2"/>
+              <Setter Property="MinHeight" Value="24"/>
+            </Style>
+          </ListBox.Styles>
+
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="m:SvnUpdateRow">
+              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Background="Transparent" ToolTip.Tip="{Binding Action}">
+                <v:ChangeStatusIcon Grid.Column="0"
+                                    Width="14" Height="14"
+                                    Margin="0,0,6,0"
+                                    IsUnstagedChange="True"
+                                    Change="{Binding Change}"/>
+                <TextBlock Grid.Column="1"
+                           VerticalAlignment="Center"
+                           Text="{Binding Change.Path}"
+                           TextTrimming="PrefixCharacterEllipsis"/>
+                <TextBlock Grid.Row="1" Grid.Column="1"
+                           FontSize="11"
+                           Foreground="DarkOrange"
+                           Text="{Binding Note}"
+                           TextWrapping="Wrap"
+                           IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+
+      <TextBlock Grid.Row="2" Classes="bold" Margin="0,8,0,4" Text="{Binding RestoredHeader}" IsVisible="{Binding HasRestored}"/>
+
+      <Border Grid.Row="3"
+              MaxHeight="120"
+              BorderThickness="1"
+              BorderBrush="{DynamicResource Brush.Border2}"
+              Background="{DynamicResource Brush.Contents}"
+              IsVisible="{Binding HasRestored}">
+        <ListBox Background="Transparent"
+                 ItemsSource="{Binding Restored}"
+                 SelectionMode="Single"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Margin" Value="0"/>
+              <Setter Property="Padding" Value="4,2"/>
+              <Setter Property="MinHeight" Value="24"/>
+            </Style>
+          </ListBox.Styles>
+
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="x:String">
+              <TextBlock Text="{Binding}" TextTrimming="PrefixCharacterEllipsis"/>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+    </Grid>
+
+    <!-- Messages and buttons -->
+    <Grid Grid.Row="3" Margin="8,0,8,8" RowDefinitions="Auto,Auto">
+      <ScrollViewer Grid.Row="0" MaxHeight="180" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Orientation="Vertical" Spacing="4">
+          <SelectableTextBlock Text="{Binding Notice}"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource Brush.FG2}"
+                               IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          <SelectableTextBlock Text="{Binding ConflictsText}"
+                               TextWrapping="Wrap"
+                               Foreground="IndianRed"
+                               IsVisible="{Binding ConflictsText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          <SelectableTextBlock Text="{Binding ErrorText}"
+                               TextWrapping="Wrap"
+                               Foreground="IndianRed"
+                               IsVisible="{Binding ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          <SelectableTextBlock Text="{Binding ErrorCommand}"
+                               TextWrapping="Wrap"
+                               FontFamily="{DynamicResource Fonts.Monospace}"
+                               Foreground="{DynamicResource Brush.FG2}"
+                               IsVisible="{Binding ErrorCommand, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+        </StackPanel>
+      </ScrollViewer>
+
+      <Grid Grid.Row="1" Margin="0,8,0,0" ColumnDefinitions="*,Auto,Auto,Auto">
+        <TextBlock Grid.Column="0"
+                   Text="Updating... The window stays open until svn is finished."
+                   Foreground="{DynamicResource Brush.FG2}"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   IsVisible="{Binding IsUpdating}"/>
+        <Button Grid.Column="1"
+                Classes="flat"
+                Margin="0,0,8,0"
+                Content="Refresh"
+                IsEnabled="{Binding IsIdle}"
+                Click="OnRefresh"/>
+        <Button Grid.Column="2"
+                Classes="flat primary"
+                MinWidth="120"
+                HorizontalContentAlignment="Center"
+                Content="Update"
+                IsEnabled="{Binding CanUpdate}"
+                Click="OnUpdate"/>
+        <Button Grid.Column="3"
+                Classes="flat"
+                Width="80"
+                Margin="8,0,0,0"
+                HorizontalContentAlignment="Center"
+                Content="{DynamicResource Text.Cancel}"
+                IsEnabled="{Binding !IsUpdating}"
+                Click="OnCancel"/>
+      </Grid>
+    </Grid>
+  </Grid>
+</v:ChromelessWindow>

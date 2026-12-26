@@ -20,6 +20,15 @@ namespace SourceGit.Models
         /// <summary>Changelist name, or null when the entry belongs to none.</summary>
         public string Changelist { get; set; } = null;
 
+        /// <summary>Value of `wc-status/@props`.</summary>
+        public string Props { get; set; } = "";
+
+        /// <summary>Value of `wc-status/@revision`, or empty: an update changes it.</summary>
+        public string Revision { get; set; } = "";
+
+        /// <summary>Added with history: a copy, a move, or a part of one of them.</summary>
+        public bool IsCopied { get; set; } = false;
+
         public bool IsDirectory { get; set; } = false;
         public bool IsTreeConflicted { get; set; } = false;
 

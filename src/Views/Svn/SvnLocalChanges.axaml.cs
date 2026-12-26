@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
@@ -7,7 +8,10 @@ using Avalonia.Input;
 
 namespace SourceGit.Views
 {
-    /// <summary>Menus and hotkeys of the changelists and of the change list: changelists and `svn add` are run from here.</summary>
+    /// <summary>
+    ///     Menus and hotkeys of the changelists and of the change list: changelists and `svn add` are run from here,
+    ///     and the commit window is opened.
+    /// </summary>
     public partial class SvnLocalChanges : UserControl
     {
         public SvnLocalChanges()
@@ -68,6 +72,7 @@ namespace SourceGit.Views
                 menu.Items.Add(new MenuItem() { Header = "-" });
             }
 
+            AddCommitItem(menu, vm, selection);
             AddAddItems(menu, vm, selection);
             AddChangelistItems(menu, vm, selection);
 
@@ -113,6 +118,8 @@ namespace SourceGit.Views
                 await this.CopyTextAsync(group.Name);
             };
 
+            var commit = CreateCommitMenuItem(vm, new Models.SvnCommitScope(group.Name, []));
+
             var rename = new MenuItem();
             rename.Header = "Rename...";
             rename.Icon = this.CreateMenuIcon("Icons.Rename");
@@ -134,6 +141,8 @@ namespace SourceGit.Views
             };
 
             var menu = new ContextMenu();
+            menu.Items.Add(commit);
+            menu.Items.Add(new MenuItem() { Header = "-" });
             menu.Items.Add(copy);
             menu.Items.Add(new MenuItem() { Header = "-" });
             menu.Items.Add(rename);
@@ -205,6 +214,37 @@ namespace SourceGit.Views
             };
             menu.Items.Add(remove);
             menu.Items.Add(new MenuItem() { Header = "-" });
+        }
+
+        /// <summary>Not for unversioned files: they are added first.</summary>
+        private void AddCommitItem(ContextMenu menu, ViewModels.SvnRepository vm, ViewModels.ChangeSelection selection)
+        {
+            var paths = new List<string>();
+            foreach (var change in selection.Changes)
+            {
+                if (change is Models.SvnChange { Item: not "unversioned" })
+                    paths.Add(change.Path);
+            }
+
+            if (paths.Count == 0)
+                return;
+
+            menu.Items.Add(CreateCommitMenuItem(vm, new Models.SvnCommitScope(null, paths)));
+            menu.Items.Add(new MenuItem() { Header = "-" });
+        }
+
+        private MenuItem CreateCommitMenuItem(ViewModels.SvnRepository vm, Models.SvnCommitScope scope)
+        {
+            var commit = new MenuItem();
+            commit.Header = "Commit...";
+            commit.Icon = this.CreateMenuIcon("Icons.Commit");
+            commit.IsEnabled = !vm.IsWriting;
+            commit.Click += (_, ev) =>
+            {
+                ev.Handled = true;
+                this.ShowWindow(new ViewModels.SvnCommit(vm, scope));
+            };
+            return commit;
         }
 
         /// <summary>Items of unversioned files and folders only.</summary>

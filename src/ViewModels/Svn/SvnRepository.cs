@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -12,7 +13,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace SourceGit.ViewModels
 {
-    /// <summary>A tab with one SVN working copy. It is changed by the commands of changelists and by `svn add`, never its content.</summary>
+    /// <summary>
+    ///     A tab with one SVN working copy. It is changed by the commands of changelists, by `svn add`, by `svn commit`
+    ///     and by `svn update`. Only the update changes the content of its files.
+    /// </summary>
     public class SvnRepository : ObservableObject
     {
         public string FullPath { get; }
@@ -218,6 +222,9 @@ namespace SourceGit.ViewModels
         /// <summary>Why a name cannot be given to a changelist, or null.</summary>
         public Func<string, string> CheckChangelistName { get; init; } = Models.SvnChangelist.CheckName;
 
+        /// <summary>The encoding of a targets file of `svn`.</summary>
+        public Encoding TargetsEncoding { get; init; } = Commands.SvnCommitCommand.TargetsEncoding;
+
         /// <summary>The running or the last load of `Refresh`.</summary>
         public Task Loading { get; private set; } = Task.CompletedTask;
 
@@ -403,6 +410,142 @@ namespace SourceGit.ViewModels
             });
         }
 
+        /// <summary>
+        ///     Commits the rows of `selected` when the status still gives the plan of `signature`, which was shown.
+        ///     Nothing is cancelled or run again.
+        /// </summary>
+        public async Task<Models.SvnCommitResult> CommitAsync(Models.SvnCommitScope scope, IReadOnlySet<string> selected, string signature, string message)
+        {
+            var result = new Models.SvnCommitResult(Models.SvnCommitState.Busy);
+            await WriteAsync(scope.Changelist, async () =>
+            {
+                try
+                {
+                    result = await RunCommitAsync(scope, selected, signature, message);
+                }
+                catch (Exception e)
+                {
+                    var args = (e as Commands.SvnException)?.Arguments;
+                    var hint = args is ["commit", ..] ? Commands.SvnCommitCommand.GetHint(e.Message) : "";
+                    var error = hint.Length > 0 ? $"{e.Message}\n\n{hint}" : e.Message;
+                    result = new(Models.SvnCommitState.Failed)
+                    {
+                        Error = error,
+                        Command = args == null ? null : Models.SvnCommandText.Format(args, MaxShownPaths),
+                    };
+
+                    // Also shown by the tab.
+                    throw new Commands.SvnException(error, e) { Arguments = args };
+                }
+            });
+
+            if (result.State == Models.SvnCommitState.Committed)
+                RefreshHidden();
+
+            return result;
+        }
+
+        /// <summary>What an update would meet. Only reads, `token` cancels it.</summary>
+        public Task<(Models.SvnInfo Info, Models.SvnUpdatePlan Plan)> CheckUpdateAsync(CancellationToken token)
+        {
+            return Task.Run(async () =>
+            {
+                List<string> last = null;
+                Commands.SvnRunner run = (args, t) => Run(last = args, t);
+                try
+                {
+                    var info = await Commands.SvnInfoCommand.GetResultAsync(run, FullPath, token);
+                    var output = await run(Commands.SvnUpdateCommand.GetStatusArguments(), token);
+                    Func<string, bool> isDirectory = path => Directory.Exists(Path.Combine(FullPath, path));
+                    var incoming = Commands.SvnUpdateCommand.ParseIncoming(output, isDirectory);
+                    var status = Commands.SvnStatusCommand.ParseStatus(output, isDirectory);
+                    return (info, Models.SvnUpdatePlan.Build(incoming, status));
+                }
+                catch (Commands.SvnException e)
+                {
+                    e.Arguments ??= last;
+                    throw;
+                }
+            }, token);
+        }
+
+        /// <summary>
+        ///     Updates the whole working copy to HEAD unless it has conflicts. What happened is read from a fresh status
+        ///     and info, also after a failure. Nothing is cancelled or run again.
+        /// </summary>
+        public async Task<Models.SvnUpdateResult> UpdateAsync()
+        {
+            var result = new Models.SvnUpdateResult(Models.SvnUpdateState.Busy);
+            var isRun = false;
+            await WriteAsync(null, async () =>
+            {
+                var revision = "";
+                Exception failure = null;
+                try
+                {
+                    var conflicts = Models.SvnConflict.Find((await ReadStatusAsync()).Changes);
+                    if (conflicts.Count > 0)
+                    {
+                        result = new(Models.SvnUpdateState.Refused) { Conflicts = conflicts };
+                        return;
+                    }
+
+                    revision = (await ReadInfoAsync()).Revision;
+                    isRun = true;
+                    await RunWriteAsync(Commands.SvnUpdateCommand.GetArguments());
+                }
+                catch (Exception e)
+                {
+                    failure = e;
+                }
+
+                result = new(failure == null ? Models.SvnUpdateState.Updated : Models.SvnUpdateState.Failed) { OldRevision = revision };
+
+                // The exit code is 0 with conflicts, and a failed update has changed a part of the files.
+                var unread = "";
+                if (isRun)
+                {
+                    try
+                    {
+                        result = result with
+                        {
+                            Conflicts = Models.SvnConflict.Find((await ReadStatusAsync()).Changes),
+                            NewRevision = (await ReadInfoAsync()).Revision,
+                        };
+                    }
+                    catch (Exception e)
+                    {
+                        unread = $"The result of the update cannot be read, check the working copy: {e.Message}";
+                        failure ??= e;
+                        result = result with { State = Models.SvnUpdateState.Failed };
+                    }
+                }
+
+                if (failure == null)
+                    return;
+
+                var args = (failure as Commands.SvnException)?.Arguments;
+                var lines = new List<string> { failure.Message };
+                if (isRun && args is ["update", ..])
+                    lines.Add("The update did not finish: some files may already be updated. It can be run again.");
+                if (Commands.SvnUpdateCommand.GetHint(failure.Message) is { Length: > 0 } hint)
+                    lines.Add(hint);
+                if (unread.Length > 0 && args is ["update", ..])
+                    lines.Add(unread);
+
+                var error = string.Join("\n\n", lines);
+                result = result with { Error = error, Command = args == null ? null : Models.SvnCommandText.Format(args, MaxShownPaths) };
+
+                // Also shown by the tab.
+                throw new Commands.SvnException(error, failure) { Arguments = args };
+            });
+
+            if (isRun)
+                RefreshHidden();
+
+            return result;
+        }
+
         public void OpenInFileManager()
         {
             Native.OS.OpenInFileManager(FullPath);
@@ -562,7 +705,48 @@ namespace SourceGit.ViewModels
             return status.Changes.Where(Models.SvnAdd.CanAdd).ToDictionary(x => x.Path, StringComparer.Ordinal);
         }
 
-        private Task<Models.SvnStatus> ReadStatusAsync()
+        /// <summary>The comments of the commit window, by changelist or "": kept while the tab is open.</summary>
+        public Dictionary<string, string> CommitDrafts { get; } = new(StringComparer.Ordinal);
+
+        public bool IsClosed => _isClosed;
+
+        /// <summary>After a command which made new revisions known: `Refresh` leaves a hidden history as it is.</summary>
+        private void RefreshHidden()
+        {
+            if (_isClosed || IsDashboardVisible)
+                return;
+
+            if (_history != null)
+                _ = _history.RefreshAsync();
+            if (_tree != null)
+                _ = _tree.RefreshAsync();
+        }
+
+        private Task<Models.SvnInfo> ReadInfoAsync()
+        {
+            return Task.Run(async () =>
+            {
+                List<string> last = null;
+                try
+                {
+                    return await Commands.SvnInfoCommand.GetResultAsync((args, token) => Run(last = args, token), FullPath, CancellationToken.None);
+                }
+                catch (Commands.SvnException e)
+                {
+                    e.Arguments ??= last;
+                    throw;
+                }
+            });
+        }
+
+        /// <summary>A diff of a change of the working copy, `previous` is the one it replaces.</summary>
+        public DiffContext CreateDiff(Models.SvnChange change, DiffContext previous)
+        {
+            return new DiffContext(FullPath, new Models.SvnDiffOption(change), previous);
+        }
+
+        /// <summary>A fresh `svn status`, apart from the one shown by the tab.</summary>
+        public Task<Models.SvnStatus> ReadStatusAsync()
         {
             return Task.Run(async () =>
             {
@@ -579,11 +763,107 @@ namespace SourceGit.ViewModels
             });
         }
 
-        /// <summary>Runs a command which changes the working copy and writes it to the log.</summary>
-        private async Task RunWriteAsync(List<string> args)
+        private async Task<Models.SvnCommitResult> RunCommitAsync(Models.SvnCommitScope scope, IReadOnlySet<string> selected, string signature, string message)
+        {
+            var status = await ReadStatusAsync();
+            var plan = Models.SvnCommitPlan.Build(status, scope, selected);
+            if (plan.Signature != signature || !plan.CanCommit)
+                return new(Models.SvnCommitState.Changed) { Status = status };
+
+            var files = new List<string>();
+            try
+            {
+                foreach (var folder in plan.FoldersToUpdate)
+                {
+                    var targets = Commands.SvnCommitCommand.NeedsTargetsFile([folder]) ? await WriteTargetsAsync([folder], files) : null;
+                    await RunWriteAsync(Commands.SvnCommitCommand.GetUpdateArguments(folder, targets), targets == null ? null : $"Targets:\n{folder}\n");
+                }
+
+                if (plan.FoldersToUpdate.Count > 0)
+                    await ThrowIfRefusedAsync(plan.Targets);
+
+                // LF, UTF-8 without BOM, outside of the working copy.
+                var text = message.ReplaceLineEndings("\n").TrimEnd() + "\n";
+                var messageFile = await WriteTempAsync(new UTF8Encoding(false).GetBytes(text), files);
+
+                var note = $"Message:\n{text}";
+                string targetsFile = null;
+                if (Commands.SvnCommitCommand.NeedsTargetsFile(plan.Targets))
+                {
+                    targetsFile = await WriteTargetsAsync(plan.Targets, files);
+                    note += $"\nTargets:\n{string.Join('\n', plan.Targets)}\n";
+                }
+
+                var args = Commands.SvnCommitCommand.GetArguments(messageFile, plan.Targets, targetsFile);
+                var output = await RunWriteAsync(args, note);
+                var printed = Commands.SvnCommand.MessageEncoding.GetString(output.Output);
+
+                // E.g. all targets went missing: `svn` skips them silently.
+                if (string.IsNullOrWhiteSpace(printed))
+                {
+                    var reason = output.Error.Length > 0 ? $"\n{output.Error}" : "";
+                    throw new Commands.SvnException($"Nothing was committed: `svn` found no changes in the targets.{reason}") { Arguments = args };
+                }
+
+                var (revision, warning) = Commands.SvnCommitCommand.ParseOutput(printed, output.Error);
+                return new(Models.SvnCommitState.Committed) { Revision = revision, Warning = warning };
+            }
+            finally
+            {
+                foreach (var file in files)
+                    DeleteTemp(file);
+            }
+        }
+
+        /// <summary>An update exits with 0 when it brings a conflict.</summary>
+        private async Task ThrowIfRefusedAsync(List<string> targets)
+        {
+            var status = await ReadStatusAsync();
+            var paths = targets.ToHashSet(StringComparer.Ordinal);
+            var refused = status.Changes
+                .Where(x => paths.Contains(x.Path) && Models.SvnCommitPlan.GetRefusal(x) != null)
+                .Select(x => $"{x.Path} ({Models.SvnCommitPlan.GetRefusal(x)})")
+                .ToList();
+
+            if (refused.Count > 0)
+                throw new Commands.SvnException($"Nothing was committed: the update of the folders left\n  {string.Join("\n  ", refused)}");
+        }
+
+        private Task<string> WriteTargetsAsync(IReadOnlyList<string> paths, List<string> files)
+        {
+            return WriteTempAsync(Commands.SvnCommitCommand.EncodeTargets(paths, TargetsEncoding), files);
+        }
+
+        private static async Task<string> WriteTempAsync(byte[] content, List<string> files)
+        {
+            var file = Path.Combine(Path.GetTempPath(), $"sourcegit-svn-{Guid.NewGuid():N}.txt");
+            files.Add(file);
+            await File.WriteAllBytesAsync(file, content);
+            return file;
+        }
+
+        private static void DeleteTemp(string file)
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch
+            {
+                // Left in the temporary folder: it does not change the result of the commit.
+            }
+        }
+
+        /// <summary>
+        ///     Runs a command which changes the working copy and writes it to the log, `note` after its arguments.
+        /// </summary>
+        private async Task<Commands.SvnOutput> RunWriteAsync(List<string> args, string note = null)
         {
             var (log, complete) = OpenLog($"svn {args[0]}");
             log.AppendLine($"$ {Models.SvnCommandText.Format(args)}\n");
+            if (note != null)
+                log.AppendLine(note);
+
             try
             {
                 var result = await Task.Run(() => Write(args));
@@ -599,6 +879,8 @@ namespace SourceGit.ViewModels
                     log.AppendLine($"exit code {result.ExitCode}");
                     throw new Commands.SvnException(failure) { Arguments = args };
                 }
+
+                return result;
             }
             catch (Exception e) when (e is not Commands.SvnException { Arguments: not null })
             {

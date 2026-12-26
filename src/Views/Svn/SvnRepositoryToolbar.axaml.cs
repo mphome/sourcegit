@@ -10,6 +10,13 @@ namespace SourceGit.Views
             InitializeComponent();
         }
 
+        private void OnUpdate(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (DataContext is ViewModels.SvnRepository repository)
+                this.ShowWindow(new ViewModels.SvnUpdate(repository));
+        }
+
         private async void OnViewLogs(object sender, RoutedEventArgs e)
         {
             e.Handled = true;
