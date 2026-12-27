@@ -32,12 +32,9 @@ if ($commit -ne (Invoke-Checked git @('-C', $root, 'rev-parse', 'origin/svn'))) 
     throw 'The branch `svn` here and on GitHub differ. Run `git push` or `git pull` first.'
 }
 
-# This workflow of the original application would tell its Homebrew repository about our release.
-if (-not $Draft) {
-    $workflows = Invoke-Checked gh @('workflow', 'list', '--repo', $Repository, '--all', '--json', 'path,state') | ConvertFrom-Json
-    if ($workflows | Where-Object { $_.path -like '*/homebrew-notify.yml' -and $_.state -eq 'active' }) {
-        throw "Turn off the workflow first: gh workflow disable homebrew-notify.yml --repo $Repository"
-    }
+# One of the workflows of the original application tells its Homebrew repository about every published release.
+if (-not $Draft -and (Invoke-Checked gh @('api', "repos/$Repository/actions/permissions", '--jq', '.enabled')) -ne 'false') {
+    throw "GitHub Actions of $Repository are on. Turn them off: Settings, Actions, General, Disable actions."
 }
 
 # Not `v...`: such a tag starts the release workflow of the original application.
