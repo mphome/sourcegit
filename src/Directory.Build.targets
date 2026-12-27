@@ -1,0 +1,22 @@
+<Project>
+  <!--
+    The look of this fork, so that it is not taken for the original application. MSBuild reads this file after
+    `SourceGit.csproj`, which stays as it is upstream.
+  -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'SourceGit'">
+    <ApplicationIcon>SvnApp.ico</ApplicationIcon>
+    <!-- The name in Task Manager. The assembly itself must stay `SourceGit`. -->
+    <AssemblyTitle>SourceGitSvn</AssemblyTitle>
+  </PropertyGroup>
+
+  <!-- The released exe must not hold the path of the build folder: it has the name of the user. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'SourceGit' and $([MSBuild]::IsOSPlatform('Windows'))">
+    <LinkerArg Include="/PDBALTPATH:SourceGit.pdb" />
+  </ItemGroup>
+
+  <!-- All windows ask for `/App.ico`. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'SourceGit'">
+    <AvaloniaResource Remove="App.ico" />
+    <AvaloniaResource Include="SvnApp.ico" Link="App.ico" />
+  </ItemGroup>
+</Project>
