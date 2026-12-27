@@ -15,7 +15,7 @@ namespace SourceGit.ViewModels
 {
     /// <summary>
     ///     A tab with one SVN working copy. It is changed by the commands of changelists, by `svn add`, by `svn commit`
-    ///     and by `svn update`. Only the update changes the content of its files.
+    ///     by `svn update` and by `svn resolve`. Only the last two change the content of its files.
     /// </summary>
     public class SvnRepository : ObservableObject
     {
@@ -221,6 +221,9 @@ namespace SourceGit.ViewModels
 
         /// <summary>Why a name cannot be given to a changelist, or null.</summary>
         public Func<string, string> CheckChangelistName { get; init; } = Models.SvnChangelist.CheckName;
+
+        /// <summary>The merge tool of Preferences.</summary>
+        public Func<Commands.SvnMergeTool.Settings> MergeTool { get; init; } = Commands.SvnMergeTool.GetSettings;
 
         /// <summary>The encoding of a targets file of `svn`.</summary>
         public Encoding TargetsEncoding { get; init; } = Commands.SvnCommitCommand.TargetsEncoding;
@@ -546,6 +549,192 @@ namespace SourceGit.ViewModels
             return result;
         }
 
+        /// <summary>The conflicts of the working copy as `svn` sees them now, by path. Only reads.</summary>
+        public Task<List<Models.SvnConflictInfo>> ReadConflictsAsync()
+        {
+            return Task.Run(async () =>
+            {
+                var paths = Models.SvnConflict.Find((await ReadStatusAsync()).Changes).ConvertAll(x => x.Path);
+                if (paths.Count == 0)
+                    return [];
+
+                // One name which `svn` cannot take must not hide the other conflicts.
+                var unreachable = paths.FindAll(x => !CanPass(x));
+                paths.RemoveAll(unreachable.Contains);
+
+                var files = new List<string>();
+                List<string> args = null;
+                try
+                {
+                    var found = new List<Models.SvnConflictInfo>();
+                    if (paths.Count > 0)
+                    {
+                        var targets = Commands.SvnCommitCommand.NeedsTargetsFile(paths) ? await WriteTargetsAsync(paths, files) : null;
+                        args = Commands.SvnConflictCommand.GetInfoArguments(paths, targets);
+                        found = Commands.SvnConflictCommand.Parse(await Run(args, CancellationToken.None));
+                    }
+
+                    found.AddRange(unreachable.ConvertAll(x => new Models.SvnConflictInfo(x) { IsUnreachable = true }));
+                    found.Sort((l, r) => Models.NumericSort.Compare(l.Path, r.Path));
+                    return found;
+                }
+                catch (Commands.SvnException e)
+                {
+                    e.Arguments ??= args;
+                    throw;
+                }
+                finally
+                {
+                    foreach (var file in files)
+                        DeleteTemp(file);
+                }
+            });
+        }
+
+        /// <summary>
+        ///     The changed text files which have a whole set of conflict markers: resolved by hand or by
+        ///     `Mark as resolved` elsewhere, with the markers left. Big and binary files are not read.
+        /// </summary>
+        public Task<HashSet<string>> FindMarkedAsync(List<Models.SvnChange> changes)
+        {
+            var paths = changes.FindAll(x => !x.IsDirectory && x.WorkTree == Models.ChangeState.Modified).ConvertAll(x => x.Path);
+            return Task.Run(() =>
+            {
+                var marked = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var path in paths)
+                {
+                    try
+                    {
+                        var file = new FileInfo(Path.Combine(FullPath, path));
+                        if (!file.Exists || file.Length > Commands.SvnDiffCommand.MaxFileSize)
+                            continue;
+
+                        var content = File.ReadAllBytes(file.FullName);
+                        if (Array.IndexOf(content, (byte)0) < 0 && Models.SvnConflictMarkers.Find(new MemoryStream(content)).IsComplete)
+                            marked.Add(path);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        // Only a warning is lost.
+                    }
+                }
+
+                return marked;
+            });
+        }
+
+        private bool CanPass(string path)
+        {
+            if (!Commands.SvnCommitCommand.NeedsTargetsFile([path]))
+                return true;
+
+            try
+            {
+                Commands.SvnCommitCommand.EncodeTargets([path], TargetsEncoding);
+                return true;
+            }
+            catch (Commands.SvnException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>What may be done with a conflict now: the file is read and its conflict files are looked for.</summary>
+        public Models.SvnConflictChoices GetConflictChoices(Models.SvnConflictInfo conflict)
+        {
+            var path = Path.Combine(FullPath, conflict.Path);
+            var markers = new Models.SvnConflictMarkers(0, false);
+            var exists = File.Exists(path);
+            if (exists && conflict is { HasText: true, IsBinary: false })
+            {
+                try
+                {
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    markers = Models.SvnConflictMarkers.Find(stream);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // Held by another program: it cannot be told that there are no markers.
+                    exists = false;
+                }
+            }
+
+            return Models.SvnConflictChoices.Build(conflict, markers, exists, File.Exists);
+        }
+
+        /// <summary>
+        ///     Runs `svn resolve` for the conflict which was shown, when it is still the same and the action is still
+        ///     allowed. The result is read from a fresh status, not from the exit code.
+        /// </summary>
+        public async Task<Models.SvnResolveResult> ResolveAsync(Models.SvnConflictInfo shown, string accept)
+        {
+            var result = new Models.SvnResolveResult(Models.SvnResolveState.Busy);
+
+            // Kept selected if its group is gone.
+            var changelist = _groups.Find(x => x.IsChangelist && x.Changes.Exists(c => c.Path == shown.Path))?.Name;
+            await WriteAsync(changelist, async () =>
+            {
+                var files = new List<string>();
+                List<Models.SvnConflictInfo> conflicts = null;
+                Exception failure = null;
+                try
+                {
+                    conflicts = await ReadConflictsAsync();
+                    var current = conflicts.Find(x => x.Path == shown.Path);
+                    var action = current == shown ? GetConflictChoices(current).Actions.Find(x => x.Accept == accept) : null;
+                    if (action is not { IsEnabled: true })
+                    {
+                        result = new(Models.SvnResolveState.Changed) { Conflicts = conflicts };
+                        return;
+                    }
+
+                    var targets = Commands.SvnCommitCommand.NeedsTargetsFile([shown.Path]) ? await WriteTargetsAsync([shown.Path], files) : null;
+                    conflicts = null;
+                    try
+                    {
+                        await RunWriteAsync(
+                            Commands.SvnConflictCommand.GetResolveArguments(shown.Path, accept, targets),
+                            targets == null ? null : $"Targets:\n{shown.Path}\n");
+                    }
+                    catch (Exception e)
+                    {
+                        failure = e;
+                    }
+
+                    conflicts = await ReadConflictsAsync();
+                }
+                catch (Exception e)
+                {
+                    failure ??= e;
+                }
+                finally
+                {
+                    foreach (var file in files)
+                        DeleteTemp(file);
+                }
+
+                if (conflicts != null && !conflicts.Exists(x => x.Path == shown.Path))
+                {
+                    result = new(Models.SvnResolveState.Resolved) { Conflicts = conflicts };
+                    return;
+                }
+
+                var args = (failure as Commands.SvnException)?.Arguments;
+                var error = failure?.Message ?? "`svn` reported success, but the conflict is still there.";
+                result = new(Models.SvnResolveState.Failed)
+                {
+                    Conflicts = conflicts,
+                    Error = error,
+                    Command = args == null ? null : Models.SvnCommandText.Format(args, MaxShownPaths),
+                };
+
+                // Also shown by the tab.
+                throw new Commands.SvnException(error, failure) { Arguments = args };
+            });
+
+            return result;
+        }
+
         public void OpenInFileManager()
         {
             Native.OS.OpenInFileManager(FullPath);
@@ -710,6 +899,18 @@ namespace SourceGit.ViewModels
 
         public bool IsClosed => _isClosed;
 
+        /// <summary>
+        ///     Opens the merge tool for a text conflict and returns when it is closed. Nothing is locked and
+        ///     `svn resolve` is not run: the tool may work for a long time.
+        /// </summary>
+        public async Task RunMergeToolAsync(Models.SvnConflictInfo conflict)
+        {
+            var tool = MergeTool();
+            var merged = Path.GetFullPath(Path.Combine(FullPath, conflict.Path));
+            var arguments = Commands.SvnMergeTool.FormatArguments(tool.Arguments, conflict.BaseFile, conflict.MineFile, conflict.TheirsFile, merged);
+            await Task.Run(() => Commands.SvnMergeTool.RunAsync(FullPath, tool.Executable, arguments));
+        }
+
         /// <summary>After a command which made new revisions known: `Refresh` leaves a hidden history as it is.</summary>
         private void RefreshHidden()
         {
@@ -826,7 +1027,7 @@ namespace SourceGit.ViewModels
                 .ToList();
 
             if (refused.Count > 0)
-                throw new Commands.SvnException($"Nothing was committed: the update of the folders left\n  {string.Join("\n  ", refused)}");
+                throw new Commands.SvnException($"Nothing was committed: the update of the folders left\n  {string.Join("\n  ", refused)}\nResolve them with `Resolve conflict...` in the menu of the entry.");
         }
 
         private Task<string> WriteTargetsAsync(IReadOnlyList<string> paths, List<string> files)

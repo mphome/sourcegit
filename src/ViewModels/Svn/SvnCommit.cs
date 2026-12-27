@@ -116,7 +116,20 @@ namespace SourceGit.ViewModels
         /// <summary>Why the commit cannot be made.</summary>
         public string BlockText => Join(_plan?.Blocks);
 
-        public string WarningText => Join(_plan?.Warnings);
+        public string WarningText
+        {
+            get
+            {
+                if (_plan == null)
+                    return null;
+
+                // Not a part of the plan: it does not stop the commit.
+                var marked = _plan.Rows
+                    .Where(x => x.IsChecked && _marked.Contains(x.Change.Path))
+                    .Select(x => $"'{x.Change.Path}' still has conflict markers.");
+                return Join([.. _plan.Warnings, .. marked]);
+            }
+        }
 
         public string Notice
         {
@@ -167,6 +180,7 @@ namespace SourceGit.ViewModels
             try
             {
                 var status = await _repository.ReadStatusAsync();
+                _marked = await _repository.FindMarkedAsync(status.Changes);
                 if (_status == null)
                 {
                     _selected = Models.SvnCommitPlan.GetDefaultChecked(status, _scope);
@@ -212,6 +226,7 @@ namespace SourceGit.ViewModels
                         : "Another command is running in this working copy. Try again when it is finished.";
                     break;
                 case Models.SvnCommitState.Changed:
+                    _marked = await _repository.FindMarkedAsync(result.Status.Changes);
                     Apply(result.Status);
                     UpdateDiff();
                     ChangedText = "The status changed, nothing was committed. The list is refreshed: check it and press Commit again.";
@@ -295,6 +310,7 @@ namespace SourceGit.ViewModels
         private HashSet<string> _selected = new(StringComparer.Ordinal);
         private Models.SvnStatus _status = null;
         private Models.SvnCommitPlan _plan = null;
+        private HashSet<string> _marked = [];
         private List<SvnCommitItem> _items = [];
         private SvnCommitItem _selectedItem = null;
         private DiffContext _diffContext = null;

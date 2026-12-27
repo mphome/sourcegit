@@ -92,7 +92,18 @@ namespace SourceGit.ViewModels
         public string ConflictsText
         {
             get => _conflictsText;
-            private set => SetProperty(ref _conflictsText, value);
+            private set
+            {
+                if (SetProperty(ref _conflictsText, value))
+                    OnPropertyChanged(nameof(HasConflicts));
+            }
+        }
+
+        public bool HasConflicts => _conflictsText != null;
+
+        public SvnResolve CreateResolve()
+        {
+            return new SvnResolve(_repository);
         }
 
         public string ErrorText
@@ -260,7 +271,7 @@ namespace SourceGit.ViewModels
             if (conflicts.Count > max)
                 lines += $"\n  ... and {conflicts.Count - max} more";
 
-            ConflictsText = $"{head} Resolve the conflicts, for now in TortoiseSVN: these files cannot be committed until then.\n{lines}";
+            ConflictsText = $"{head} Resolve the conflicts with the Resolve button: these files cannot be committed until then.\n{lines}";
         }
 
         private static string DescribeRevisions(Models.SvnUpdateResult result)

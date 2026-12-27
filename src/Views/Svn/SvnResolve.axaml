@@ -1,0 +1,205 @@
+<v:ChromelessWindow xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                    xmlns:m="using:SourceGit.Models"
+                    xmlns:vm="using:SourceGit.ViewModels"
+                    xmlns:v="using:SourceGit.Views"
+                    mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="750"
+                    x:Class="SourceGit.Views.SvnResolve"
+                    x:DataType="vm:SvnResolve"
+                    x:Name="ThisControl"
+                    Title="Resolve conflicts"
+                    Icon="/App.ico"
+                    Width="1100" Height="750"
+                    MinWidth="800" MinHeight="550"
+                    CanResize="True"
+                    WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <!-- TitleBar -->
+    <Grid Grid.Row="0" Height="28" IsVisible="{Binding !#ThisControl.UseSystemWindowFrame}">
+      <Border Background="{DynamicResource Brush.TitleBar}"
+              BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Brush.Border0}"
+              DoubleTapped="MaximizeOrRestoreWindow"
+              PointerPressed="BeginMoveWindow"/>
+
+      <Path Width="14" Height="14"
+            Margin="10,0,0,0"
+            HorizontalAlignment="Left"
+            Data="{StaticResource Icons.Conflict}"
+            IsVisible="{OnPlatform True, macOS=False}"/>
+
+      <TextBlock Classes="bold"
+                 Text="Resolve conflicts"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                 IsHitTestVisible="False"/>
+
+      <v:CaptionButtons HorizontalAlignment="Right"
+                        IsVisible="{OnPlatform True, macOS=False}"/>
+    </Grid>
+
+    <Grid Grid.Row="1" Margin="8">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="300" MinWidth="200"/>
+        <ColumnDefinition Width="4"/>
+        <ColumnDefinition Width="*" MinWidth="400"/>
+      </Grid.ColumnDefinitions>
+
+      <!-- Conflicted paths -->
+      <Grid Grid.Column="0" RowDefinitions="Auto,*">
+        <TextBlock Grid.Row="0" Classes="bold" Margin="0,0,0,4" Text="{Binding ListHeader}"/>
+        <Border Grid.Row="1"
+                BorderThickness="1"
+                BorderBrush="{DynamicResource Brush.Border2}"
+                Background="{DynamicResource Brush.Contents}">
+          <ListBox Background="Transparent"
+                   ItemsSource="{Binding Items}"
+                   SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                   SelectionMode="Single"
+                   IsEnabled="{Binding IsIdle}"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                   ScrollViewer.VerticalScrollBarVisibility="Auto">
+            <ListBox.Styles>
+              <Style Selector="ListBoxItem">
+                <Setter Property="Margin" Value="0"/>
+                <Setter Property="Padding" Value="4,2"/>
+                <Setter Property="MinHeight" Value="24"/>
+              </Style>
+            </ListBox.Styles>
+
+            <ListBox.ItemTemplate>
+              <DataTemplate DataType="vm:SvnResolveItem">
+                <StackPanel Orientation="Vertical" Background="Transparent">
+                  <TextBlock Text="{Binding Path}" TextTrimming="PrefixCharacterEllipsis"/>
+                  <TextBlock FontSize="11" Foreground="{DynamicResource Brush.FG2}" Text="{Binding Kind}"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+      </Grid>
+
+      <GridSplitter Grid.Column="1"
+                    MinWidth="1"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Focusable="False"/>
+
+      <!-- The selected path -->
+      <Grid Grid.Column="2" RowDefinitions="Auto,*,Auto,Auto">
+        <SelectableTextBlock Grid.Row="0" Classes="bold" Margin="0,0,0,4" Text="{Binding Description}" TextWrapping="Wrap"/>
+
+        <Grid Grid.Row="1">
+          <Path Width="64" Height="64"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                Data="{StaticResource Icons.Diff}"
+                Fill="{DynamicResource Brush.FG2}"
+                IsVisible="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNull}}"/>
+
+          <ContentControl Content="{Binding DiffContext}" IsVisible="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <ContentControl.DataTemplates>
+              <DataTemplate DataType="vm:DiffContext">
+                <v:DiffView/>
+              </DataTemplate>
+            </ContentControl.DataTemplates>
+          </ContentControl>
+        </Grid>
+
+        <ScrollViewer Grid.Row="2" MaxHeight="120" Margin="0,4,0,0"
+                      IsVisible="{Binding PropertyText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <SelectableTextBlock Text="{Binding PropertyText}" FontFamily="{DynamicResource Fonts.Monospace}"/>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="3" Orientation="Vertical" Margin="0,8,0,0">
+          <!-- External programs -->
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+            <Button Classes="flat" Content="Open merge tool"
+                    IsVisible="{Binding CanMerge}"
+                    IsEnabled="{Binding CanRunMergeTool}"
+                    Click="OnOpenMergeTool"/>
+            <Button Classes="flat" Content="Open file"
+                    IsVisible="{Binding CanOpenFile}"
+                    Click="OnOpenFile"/>
+          </StackPanel>
+
+          <!-- Actions of svn resolve -->
+          <ItemsControl ItemsSource="{Binding Actions}" IsVisible="{Binding !IsConfirming}" IsEnabled="{Binding IsIdle}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="m:SvnConflictAction">
+                <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,4">
+                  <Button Grid.Column="0"
+                          Classes="flat"
+                          MinWidth="220"
+                          HorizontalContentAlignment="Center"
+                          Content="{Binding Label}"
+                          IsEnabled="{Binding IsEnabled}"
+                          Click="OnAction"/>
+                  <TextBlock Grid.Column="1"
+                             Margin="8,0,0,0"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource Brush.FG2}"
+                             Text="{Binding Line}"
+                             TextWrapping="Wrap"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <SelectableTextBlock Text="{Binding Hint}"
+                               TextWrapping="Wrap"
+                               Foreground="DarkOrange"
+                               IsVisible="{Binding Hint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+
+          <!-- Confirmation -->
+          <Border BorderThickness="1" BorderBrush="DarkOrange" CornerRadius="4" Padding="8" IsVisible="{Binding IsConfirming}">
+            <StackPanel Orientation="Vertical" Spacing="8">
+              <TextBlock Text="{Binding Pending.Confirm, FallbackValue=''}" TextWrapping="Wrap"/>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="flat primary" Content="{Binding Pending.Label, FallbackValue=''}" Click="OnConfirm"/>
+                <Button Classes="flat" Content="Keep the conflict" Click="OnCancelConfirm"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
+    </Grid>
+
+    <!-- Messages and buttons -->
+    <Grid Grid.Row="2" Margin="8,0,8,8" RowDefinitions="Auto,Auto">
+      <ScrollViewer Grid.Row="0" MaxHeight="120" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Orientation="Vertical" Spacing="4">
+          <SelectableTextBlock Text="{Binding Notice}"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          <SelectableTextBlock Text="{Binding ErrorText}"
+                               TextWrapping="Wrap"
+                               Foreground="IndianRed"
+                               IsVisible="{Binding ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          <SelectableTextBlock Text="{Binding ErrorCommand}"
+                               TextWrapping="Wrap"
+                               FontFamily="{DynamicResource Fonts.Monospace}"
+                               Foreground="{DynamicResource Brush.FG2}"
+                               IsVisible="{Binding ErrorCommand, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+        </StackPanel>
+      </ScrollViewer>
+
+      <Grid Grid.Row="1" Margin="0,8,0,0" ColumnDefinitions="*,Auto,Auto">
+        <v:LoadingIcon Grid.Column="0" Width="14" Height="14" HorizontalAlignment="Left" IsVisible="{Binding IsBusy}"/>
+        <Button Grid.Column="1"
+                Classes="flat"
+                Margin="0,0,8,0"
+                Content="Refresh"
+                IsEnabled="{Binding IsIdle}"
+                Click="OnRefresh"/>
+        <Button Grid.Column="2"
+                Classes="flat"
+                Width="80"
+                HorizontalContentAlignment="Center"
+                Content="{DynamicResource Text.Close}"
+                IsEnabled="{Binding !IsResolving}"
+                Click="OnCloseButton"/>
+      </Grid>
+    </Grid>
+  </Grid>
+</v:ChromelessWindow>

@@ -145,7 +145,7 @@
         </StackPanel>
       </ScrollViewer>
 
-      <Grid Grid.Row="1" Margin="0,8,0,0" ColumnDefinitions="*,Auto,Auto,Auto">
+      <Grid Grid.Row="1" Margin="0,8,0,0" ColumnDefinitions="*,Auto,Auto,Auto,Auto">
         <TextBlock Grid.Column="0"
                    Text="Updating... The window stays open until svn is finished."
                    Foreground="{DynamicResource Brush.FG2}"
@@ -155,17 +155,24 @@
         <Button Grid.Column="1"
                 Classes="flat"
                 Margin="0,0,8,0"
+                Content="Resolve..."
+                IsVisible="{Binding HasConflicts}"
+                IsEnabled="{Binding IsIdle}"
+                Click="OnResolve"/>
+        <Button Grid.Column="2"
+                Classes="flat"
+                Margin="0,0,8,0"
                 Content="Refresh"
                 IsEnabled="{Binding IsIdle}"
                 Click="OnRefresh"/>
-        <Button Grid.Column="2"
+        <Button Grid.Column="3"
                 Classes="flat primary"
                 MinWidth="120"
                 HorizontalContentAlignment="Center"
                 Content="Update"
                 IsEnabled="{Binding CanUpdate}"
                 Click="OnUpdate"/>
-        <Button Grid.Column="3"
+        <Button Grid.Column="4"
                 Classes="flat"
                 Width="80"
                 Margin="8,0,0,0"

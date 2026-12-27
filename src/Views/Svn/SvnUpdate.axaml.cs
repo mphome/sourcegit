@@ -52,6 +52,13 @@ namespace SourceGit.Views
                 await vm.UpdateAsync();
         }
 
+        private void OnResolve(object _, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (DataContext is ViewModels.SvnUpdate vm)
+                this.ShowWindow(vm.CreateResolve());
+        }
+
         private async void OnRefresh(object _, RoutedEventArgs e)
         {
             e.Handled = true;

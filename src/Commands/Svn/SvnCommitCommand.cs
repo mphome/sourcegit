@@ -52,7 +52,7 @@ namespace SourceGit.Commands
                 }
                 catch (EncoderFallbackException)
                 {
-                    throw new SvnException($"The command line client cannot take '{path}': the name has characters outside the code page {encoding.CodePage} of the Windows user locale. Commit it in TortoiseSVN.");
+                    throw new SvnException($"The command line client cannot take '{path}': the name has characters outside the code page {encoding.CodePage} of the Windows user locale. Use TortoiseSVN for it.");
                 }
 
                 text.Append(SvnCommand.EscapePath(path)).Append('\n');

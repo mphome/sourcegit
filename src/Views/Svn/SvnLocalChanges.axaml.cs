@@ -10,7 +10,7 @@ namespace SourceGit.Views
 {
     /// <summary>
     ///     Menus and hotkeys of the changelists and of the change list: changelists and `svn add` are run from here,
-    ///     and the commit window is opened.
+    ///     and the commit and the conflict windows are opened.
     /// </summary>
     public partial class SvnLocalChanges : UserControl
     {
@@ -72,6 +72,7 @@ namespace SourceGit.Views
                 menu.Items.Add(new MenuItem() { Header = "-" });
             }
 
+            AddResolveItem(menu, vm, selection);
             AddCommitItem(menu, vm, selection);
             AddAddItems(menu, vm, selection);
             AddChangelistItems(menu, vm, selection);
@@ -213,6 +214,25 @@ namespace SourceGit.Views
                 await vm.RemoveFromChangelistAsync(listed);
             };
             menu.Items.Add(remove);
+            menu.Items.Add(new MenuItem() { Header = "-" });
+        }
+
+        /// <summary>For one conflicted entry.</summary>
+        private void AddResolveItem(ContextMenu menu, ViewModels.SvnRepository vm, ViewModels.ChangeSelection selection)
+        {
+            if (selection is not { Count: 1, HasFolder: false } || selection.Changes[0] is not Models.SvnChange { IsConflicted: true } change)
+                return;
+
+            var resolve = new MenuItem();
+            resolve.Header = "Resolve conflict...";
+            resolve.Icon = this.CreateMenuIcon("Icons.Conflict");
+            resolve.IsEnabled = !vm.IsWriting;
+            resolve.Click += (_, ev) =>
+            {
+                ev.Handled = true;
+                this.ShowWindow(new ViewModels.SvnResolve(vm, change.Path));
+            };
+            menu.Items.Add(resolve);
             menu.Items.Add(new MenuItem() { Header = "-" });
         }
 

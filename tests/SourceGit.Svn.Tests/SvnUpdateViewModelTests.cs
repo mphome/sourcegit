@@ -95,7 +95,8 @@ namespace SourceGit.Svn.Tests
 
             Assert.Equal(0, completed());
             Assert.Contains("a.txt (text conflict)", window.ConflictsText);
-            Assert.Contains("TortoiseSVN", window.ConflictsText);
+            Assert.Contains("Resolve button", window.ConflictsText);
+            Assert.True(window.HasConflicts);
             Assert.Equal("Updated from revision 3 to revision 7.", window.Notice);
             Assert.False(window.CanUpdate);
         }
