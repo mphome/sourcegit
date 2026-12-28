@@ -431,6 +431,14 @@ namespace SourceGit.ViewModels
                     var args = (e as Commands.SvnException)?.Arguments;
                     var hint = args is ["commit", ..] ? Commands.SvnCommitCommand.GetHint(e.Message) : "";
                     var error = hint.Length > 0 ? $"{e.Message}\n\n{hint}" : e.Message;
+
+                    // Above the text of `svn`, which tells neither the line nor what to do.
+                    if (args is ["commit", ..] && Commands.SvnCommitCommand.IsMixedLineEndings(e.Message))
+                    {
+                        var cause = await ExplainLineEndingsAsync(e.Message, selected);
+                        error = cause.Length > 0 ? $"{cause}\n\n{error}" : error;
+                    }
+
                     result = new(Models.SvnCommitState.Failed)
                     {
                         Error = error,
@@ -805,6 +813,32 @@ namespace SourceGit.ViewModels
             }
 
             IsWriting = false;
+        }
+
+        /// <summary>Looks into the file named by `error`, one of `paths`. Empty when it cannot be explained.</summary>
+        private Task<string> ExplainLineEndingsAsync(string error, IEnumerable<string> paths)
+        {
+            return Task.Run(() =>
+            {
+                // The longest one: `a.cs` is also a part of `a.cshtml`. The words around the path may be translated.
+                var text = error.Replace('\\', '/');
+                var path = paths
+                    .Where(x => text.Contains(x, StringComparison.Ordinal) && File.Exists(Path.Combine(FullPath, x)))
+                    .MaxBy(x => x.Length);
+                if (path == null)
+                    return "";
+
+                try
+                {
+                    using var stream = new FileStream(Path.Combine(FullPath, path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    return Models.SvnLineEndings.Find(stream).Explain(path);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // The text of `svn` is still shown.
+                    return "";
+                }
+            });
         }
 
         private void ThrowIfBadName(string name)

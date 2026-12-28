@@ -116,6 +116,12 @@ namespace SourceGit.Commands
             return "";
         }
 
+        /// <summary>A file with `svn:eol-style` has different line endings.</summary>
+        public static bool IsMixedLineEndings(string error)
+        {
+            return MixedLineEndings().IsMatch(error);
+        }
+
         private static List<string> AddTargets(List<string> args, IReadOnlyList<string> paths, string targetsFile)
         {
             if (targetsFile == null)
@@ -137,6 +143,9 @@ namespace SourceGit.Commands
 
         [GeneratedRegex(@"^Warning: ", RegexOptions.Multiline)]
         private static partial Regex WarningLine();
+
+        [GeneratedRegex(@"\bE135000:")]
+        private static partial Regex MixedLineEndings();
 
         [GeneratedRegex(@"\bE(155011|160024|160028|170004):")]
         private static partial Regex OutOfDate();
