@@ -129,7 +129,7 @@ namespace SourceGit.ViewModels
 
                 var warnings = new List<string>();
                 if (result.HasMetadata)
-                    warnings.Add("There is a .git or .svn folder inside. 'With all contents' would add it too.");
+                    warnings.Add("There is a .git or .svn inside. 'With all contents' would add it too.");
                 if (result.HasLink)
                     warnings.Add("There is a link or junction inside. SVN cannot add it: 'With all contents' would fail at it, unless it is ignored.");
 

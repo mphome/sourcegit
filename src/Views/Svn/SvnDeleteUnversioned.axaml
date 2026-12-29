@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SourceGit.ViewModels"
+             x:Class="SourceGit.Views.SvnDeleteUnversioned"
+             x:DataType="vm:SvnDeleteUnversioned">
+  <StackPanel Orientation="Vertical" Margin="8,0,8,0">
+    <StackPanel Orientation="Horizontal">
+      <Path Width="16" Height="16" Data="{StaticResource Icons.Clear}"/>
+      <TextBlock FontSize="18" Margin="8,0,0,0" Classes="bold" Text="Delete unversioned"/>
+    </StackPanel>
+
+    <TextBlock Margin="8,16,0,0" Classes="bold" Text="{Binding CountText}"/>
+
+    <ScrollViewer Margin="8,4,0,0" MaxHeight="160">
+      <ItemsControl ItemsSource="{Binding Targets}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="x:String">
+            <TextBlock Text="{Binding}" TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding}"/>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <TextBlock Margin="8,8,0,0"
+               Foreground="{DynamicResource Brush.FG2}"
+               TextWrapping="Wrap"
+               Text="Folders are deleted with all their content, ignored files too. All goes to the Recycle Bin."/>
+
+    <StackPanel Margin="8,12,0,0" IsVisible="{Binding HasRefused}">
+      <TextBlock Classes="bold" Text="Not deleted:"/>
+      <ScrollViewer Margin="0,4,0,0" MaxHeight="100">
+        <ItemsControl ItemsSource="{Binding Refused}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="x:String">
+              <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </StackPanel>
+
+    <Border Margin="8,8,0,0" Padding="8,4"
+            Background="{DynamicResource Brush.Conflict}"
+            IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Conflict.Foreground}"/>
+    </Border>
+  </StackPanel>
+</UserControl>

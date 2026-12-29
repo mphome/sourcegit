@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 using Avalonia.Controls;
@@ -10,7 +11,8 @@ namespace SourceGit.Views
 {
     /// <summary>
     ///     Menus and hotkeys of the changelists and of the change list: changelists and `svn add` are run from here,
-    ///     and the commit and the conflict windows are opened.
+    ///     `svn revert` and deleting of
+    ///     unversioned files are asked about, and the commit and the conflict windows are opened.
     /// </summary>
     public partial class SvnLocalChanges : UserControl
     {
@@ -76,6 +78,8 @@ namespace SourceGit.Views
             AddCommitItem(menu, vm, selection);
             AddAddItems(menu, vm, selection);
             AddChangelistItems(menu, vm, selection);
+            AddRevertItem(menu, vm, selection);
+            AddDeleteItem(menu, vm, selection);
 
             var copyPath = new MenuItem();
             copyPath.Header = App.Text("CopyPath");
@@ -106,8 +110,23 @@ namespace SourceGit.Views
         private void OnGroupContextRequested(object sender, ContextRequestedEventArgs e)
         {
             if (DataContext is not ViewModels.SvnRepository vm ||
-                sender is not Control { DataContext: Models.SvnChangeGroup { IsChangelist: true } group } row)
+                sender is not Control { DataContext: Models.SvnChangeGroup group } row)
                 return;
+
+            if (!group.IsChangelist)
+            {
+                // Deleted only to the Recycle Bin, which the application has on Windows alone.
+                if (group.Kind == Models.SvnChangeGroupKind.Unversioned && OperatingSystem.IsWindows())
+                {
+                    var items = ViewModels.SvnRepository.GetAddable(new ViewModels.ChangeSelection(group.Changes));
+                    var unversionedMenu = new ContextMenu();
+                    unversionedMenu.Items.Add(CreateDeleteMenuItem(vm, items, "Delete all..."));
+                    unversionedMenu.Open(row);
+                    e.Handled = true;
+                }
+
+                return;
+            }
 
             var copy = new MenuItem();
             copy.Header = "Copy name";
@@ -120,6 +139,11 @@ namespace SourceGit.Views
             };
 
             var commit = CreateCommitMenuItem(vm, new Models.SvnCommitScope(group.Name, []));
+
+            // Its own changed files: what is only shown next to them is added by the plan if needed.
+            var changed = group.Changes.OfType<Models.SvnChange>().Where(x => x.Changelist == group.Name).ToList();
+            var revert = CreateRevertMenuItem(vm, changed, group.Name);
+            revert.IsEnabled = changed.Count > 0 && !vm.IsWriting;
 
             var rename = new MenuItem();
             rename.Header = "Rename...";
@@ -143,6 +167,7 @@ namespace SourceGit.Views
 
             var menu = new ContextMenu();
             menu.Items.Add(commit);
+            menu.Items.Add(revert);
             menu.Items.Add(new MenuItem() { Header = "-" });
             menu.Items.Add(copy);
             menu.Items.Add(new MenuItem() { Header = "-" });
@@ -329,6 +354,56 @@ namespace SourceGit.Views
             menu.Items.Add(addTo);
         }
 
+        /// <summary>For the versioned changes of the selection, conflicted ones too: the dialog tells why they stay.</summary>
+        private void AddRevertItem(ContextMenu menu, ViewModels.SvnRepository vm, ViewModels.ChangeSelection selection)
+        {
+            var items = ViewModels.SvnRepository.GetRevertable(selection);
+            if (items.Count == 0)
+                return;
+
+            menu.Items.Add(CreateRevertMenuItem(vm, items, null));
+            menu.Items.Add(new MenuItem() { Header = "-" });
+        }
+
+        private MenuItem CreateRevertMenuItem(ViewModels.SvnRepository vm, List<Models.SvnChange> items, string changelist)
+        {
+            var revert = new MenuItem();
+            revert.Header = "Revert...";
+            revert.Icon = this.CreateMenuIcon("Icons.Undo");
+            revert.IsEnabled = !vm.IsWriting;
+            revert.Click += (_, ev) =>
+            {
+                ev.Handled = true;
+                ShowPopup(vm, new ViewModels.SvnRevert(vm, items, changelist));
+            };
+            return revert;
+        }
+
+        /// <summary>For the unversioned entries of the selection.</summary>
+        private void AddDeleteItem(ContextMenu menu, ViewModels.SvnRepository vm, ViewModels.ChangeSelection selection)
+        {
+            var items = ViewModels.SvnRepository.GetAddable(selection);
+            if (items.Count == 0 || !OperatingSystem.IsWindows())
+                return;
+
+            menu.Items.Add(CreateDeleteMenuItem(vm, items, "Delete..."));
+            menu.Items.Add(new MenuItem() { Header = "-" });
+        }
+
+        private MenuItem CreateDeleteMenuItem(ViewModels.SvnRepository vm, List<Models.SvnChange> items, string header)
+        {
+            var delete = new MenuItem();
+            delete.Header = header;
+            delete.Icon = this.CreateMenuIcon("Icons.Clear");
+            delete.IsEnabled = !vm.IsWriting;
+            delete.Click += (_, ev) =>
+            {
+                ev.Handled = true;
+                ShowPopup(vm, new ViewModels.SvnDeleteUnversioned(vm, items));
+            };
+            return delete;
+        }
+
         /// <summary>Over the page of this tab, as the dialogs of a Git repository.</summary>
         private void ShowPopup(ViewModels.SvnRepository vm, ViewModels.Popup popup)
         {
@@ -351,6 +426,22 @@ namespace SourceGit.Views
                     Native.OS.OpenWithDefaultEditor(fullPath);
 
                 e.Handled = true;
+            }
+            else if (e.Key is Key.Delete && e.KeyModifiers == KeyModifiers.None && !vm.IsWriting)
+            {
+                // Delete when all is unversioned, revert when nothing is. A mixed selection is chosen in the menu.
+                var addable = ViewModels.SvnRepository.GetAddable(selection);
+                var revertable = ViewModels.SvnRepository.GetRevertable(selection);
+                if (addable.Count == selection.Count && OperatingSystem.IsWindows())
+                {
+                    e.Handled = true;
+                    ShowPopup(vm, new ViewModels.SvnDeleteUnversioned(vm, addable));
+                }
+                else if (revertable.Count == selection.Count)
+                {
+                    e.Handled = true;
+                    ShowPopup(vm, new ViewModels.SvnRevert(vm, revertable));
+                }
             }
             else if (e.Key is Key.C && e.KeyModifiers.HasFlag(cmdKey))
             {

@@ -6,15 +6,16 @@ using System.Threading;
 namespace SourceGit.Models
 {
     /// <summary>What lies on disk in folders which are going to be added.</summary>
-    public record SvnFolderScan(int Files, bool IsTruncated, bool HasMetadata, bool HasLink = false)
+    public record SvnFolderScan(int Files, bool IsTruncated, bool HasMetadata, bool HasLink = false, bool HasLongPath = false)
     {
         public const int MaxFiles = 10_000;
 
         /// <summary>
         ///     Counts the files, hidden ones too: the defaults of the enumeration would skip `.git`. Links and
         ///     junctions are not entered and not counted. `HasLink` tells that there is one inside, only on Windows,
-        ///     see `SvnLink`. A folder which cannot be read is not an error. `HasMetadata` tells that one of
-        ///     the folders, or a folder inside, is `.git` or `.svn`: `svn add` would take it as any other content.
+        ///     see `SvnLink`. `HasLongPath` tells that a path inside is too long for
+        ///     the Recycle Bin. A folder which cannot be read is not an error. `HasMetadata` tells that one of
+        ///     the folders, or an entry inside, is `.git` or `.svn`: `svn add` would take it as any other content.
         /// </summary>
         public static SvnFolderScan Run(IEnumerable<string> folders, CancellationToken token, int maxFiles = MaxFiles)
         {
@@ -22,6 +23,7 @@ namespace SourceGit.Models
             var files = 0;
             var hasMetadata = false;
             var hasLink = false;
+            var hasLongPath = false;
 
             // By levels: a `.git` near the top is seen before the limit.
             var pending = new Queue<DirectoryInfo>();
@@ -44,6 +46,7 @@ namespace SourceGit.Models
                     foreach (var entry in folder.EnumerateFileSystemInfos("*", options))
                     {
                         token.ThrowIfCancellationRequested();
+                        hasLongPath |= entry.FullName.Length >= Native.SvnRecycleBin.MaxPath;
                         if (SvnLink.IsLink(entry))
                         {
                             hasLink |= OperatingSystem.IsWindows();
@@ -55,9 +58,12 @@ namespace SourceGit.Models
                             hasMetadata |= IsMetadata(child.Name);
                             pending.Enqueue(child);
                         }
-                        else if (++files > maxFiles)
+                        else
                         {
-                            return new SvnFolderScan(maxFiles, true, hasMetadata, hasLink);
+                            // A worktree or a submodule of Git has a file `.git`.
+                            hasMetadata |= IsMetadata(entry.Name);
+                            if (++files > maxFiles)
+                                return new SvnFolderScan(maxFiles, true, hasMetadata, hasLink, hasLongPath);
                         }
                     }
                 }
@@ -67,7 +73,7 @@ namespace SourceGit.Models
                 }
             }
 
-            return new SvnFolderScan(files, false, hasMetadata, hasLink);
+            return new SvnFolderScan(files, false, hasMetadata, hasLink, hasLongPath);
         }
 
         private static bool IsMetadata(string name)

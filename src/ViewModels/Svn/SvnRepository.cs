@@ -15,9 +15,10 @@ namespace SourceGit.ViewModels
 {
     /// <summary>
     ///     A tab with one SVN working copy. It is changed by the commands of changelists, by `svn add`, by `svn commit`
-    ///     by `svn update` and by `svn resolve`. Only the last two change the content of its files.
+    ///     by `svn update` and by `svn resolve`. Only the last two change the content of its files. Unversioned
+    ///     files are deleted to the Recycle Bin. `svn revert` is in `SvnRepositoryRevert.cs`.
     /// </summary>
-    public class SvnRepository : ObservableObject
+    public partial class SvnRepository : ObservableObject
     {
         public string FullPath { get; }
 
@@ -225,6 +226,9 @@ namespace SourceGit.ViewModels
         /// <summary>The merge tool of Preferences.</summary>
         public Func<Commands.SvnMergeTool.Settings> MergeTool { get; init; } = Commands.SvnMergeTool.GetSettings;
 
+        /// <summary>Moves a full path to the Recycle Bin. Null on success, else why it stays.</summary>
+        public Func<string, string> Recycle { get; init; } = Native.SvnRecycleBin.Delete;
+
         /// <summary>The encoding of a targets file of `svn`.</summary>
         public Encoding TargetsEncoding { get; init; } = Commands.SvnCommitCommand.TargetsEncoding;
 
@@ -411,6 +415,83 @@ namespace SourceGit.ViewModels
                     };
                 }
             });
+        }
+
+        /// <summary>What of the unversioned `paths` may be deleted. Only reads.</summary>
+        public Task<Models.SvnDeletePlan> CheckDeleteAsync(List<string> paths)
+        {
+            return Task.Run(async () =>
+            {
+                var status = await ReadStatusAsync();
+                var conflicts = await ReadConflictsAsync();
+                return Models.SvnDeletePlan.Build(FullPath, paths, status.Changes, conflicts);
+            });
+        }
+
+        /// <summary>
+        ///     Moves the unversioned files and folders which were `shown` to the Recycle Bin. All is checked again.
+        ///     `svn` changes nothing here.
+        /// </summary>
+        public Task DeleteUnversionedAsync(List<Models.SvnDeleteTarget> shown)
+        {
+            return WriteAsync(null, async () =>
+            {
+                var plan = await CheckDeleteAsync(shown.ConvertAll(x => x.Path));
+                if (plan.Blocked != null)
+                    throw new Commands.SvnException(plan.Blocked);
+
+                var errors = plan.Refused
+                    .Where(x => !x.IsGone)
+                    .Select(x => $"'{x.Path}' was not deleted: {x.Reason}.")
+                    .ToList();
+
+                if (plan.Targets.Count == 0 && errors.Count == 0)
+                    throw new Commands.SvnException("Nothing to delete: the selected files are not unversioned anymore.");
+
+                var (log, complete) = OpenLog("delete unversioned");
+                try
+                {
+                    foreach (var error in errors)
+                        log.AppendLine(error);
+
+                    foreach (var target in plan.Targets)
+                    {
+                        // A folder which was shown as a file: its content was not told about.
+                        var error = target.IsDirectory && !shown.Exists(x => x.Path == target.Path && x.IsDirectory)
+                            ? "it is a folder now."
+                            : await Task.Run(() => TryRecycle(target.Path));
+
+                        if (error == null)
+                        {
+                            log.AppendLine($"Moved to the Recycle Bin: {target.Path}");
+                            continue;
+                        }
+
+                        errors.Add($"'{target.Path}' was not deleted: {error}");
+                        log.AppendLine(errors[^1]);
+                    }
+                }
+                finally
+                {
+                    complete();
+                }
+
+                if (errors.Count > 0)
+                    throw new Commands.SvnException(Models.SvnAdd.JoinErrors(errors));
+            });
+        }
+
+        private string TryRecycle(string path)
+        {
+            try
+            {
+                return Recycle(Path.Combine(FullPath, path));
+            }
+            catch (Exception e)
+            {
+                // The others are still deleted.
+                return e.Message;
+            }
         }
 
         /// <summary>
